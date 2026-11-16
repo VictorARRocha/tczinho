@@ -22,7 +22,7 @@ const POR_PAGINA = 15;
 
 type Status = AtrasoRodagem["status"];
 
-function origemDaBase(h: HistoricoTempo): string {
+export function origemDaBase(h: HistoricoTempo): string {
   const quando = h.base_definida_em ? formatDateTime(h.base_definida_em).slice(0, 10) : "";
   if (h.base_origem === "planilha") return "da planilha antiga (Tempo Padrão)";
   if (h.base_origem === "primeira_medicao") return `primeira medição${quando ? `, em ${quando}` : ""}`;
@@ -33,7 +33,7 @@ function origemDaBase(h: HistoricoTempo): string {
   return "";
 }
 
-function tomDoStatus(status: Status) {
+export function tomDoStatus(status: Status) {
   if (status === "mais_lento") return { barra: "bg-destructive", texto: "text-destructive", fundo: "bg-destructive/10" };
   if (status === "mais_rapido") return { barra: "bg-success", texto: "text-success", fundo: "bg-success/10" };
   return { barra: "bg-muted-foreground/35", texto: "text-muted-foreground", fundo: "bg-muted" };
@@ -53,6 +53,61 @@ function variacao(segundos: number, base: number | null) {
   return `${arredondado > 0 ? "+" : arredondado < 0 ? "−" : "±"}${Math.abs(arredondado)}%`;
 }
 
+/** Historico de tempo do caso (da mais recente para a mais antiga), com a linha do tempo base.
+ *  Usado no painel da aba Performance e no Resumo do caso (aba Casos de teste). */
+export function HistoricoTempoLista({ medicoes, base, destaqueEm, isLoading, isError }: {
+  medicoes: HistoricoTempo["medicoes"]; base: number | null; destaqueEm?: string | null; isLoading?: boolean; isError?: boolean;
+}) {
+  const [visiveis, setVisiveis] = useState(POR_PAGINA);
+  const maior = Math.max(1, base ?? 0, ...medicoes.map((m) => m.segundos));
+  return (
+    <>
+      <h3 className="mt-6 text-sm font-semibold">Histórico</h3>
+      {isLoading ? (
+        <div className="mt-3 space-y-2">{[...Array(5)].map((_, i) => <Skeleton key={i} className="h-5" />)}</div>
+      ) : isError ? (
+        <p className="mt-2 text-sm text-muted-foreground">Não foi possível carregar o histórico deste caso.</p>
+      ) : medicoes.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">Ainda não há medições deste caso no banco.</p>
+      ) : (
+        <>
+          <ol className="mt-3 space-y-1.5" aria-label="Tempo do caso em cada rodagem, da mais recente para a mais antiga">
+            {medicoes.slice(0, visiveis).map((m) => {
+              const tom = tomDoStatus(m.status);
+              const destaque = destaqueEm === m.medido_em;
+              const quando = formatDateTime(m.medido_em);
+              const versao = formatarVersao(m.versao);
+              return (
+                <li key={m.medido_em} className={`grid grid-cols-[40px_88px_minmax(0,1fr)_44px_46px] items-center gap-2 rounded px-1 py-0.5 text-xs ${destaque ? "bg-muted/60" : ""}`}>
+                  {/* So dia/mes na linha; data e hora completas ao passar o mouse. */}
+                  <span className="text-muted-foreground" title={`${quando}${destaque ? " (esta rodagem)" : ""}`}>{quando.slice(0, 5)}</span>
+                  <span className={`truncate ${versao ? "" : "text-muted-foreground"}`} title={versao || "Rodagem não registrada no AgenteTC"}>
+                    {versao || "—"}
+                  </span>
+                  <span className="relative h-1.5 rounded-full bg-muted">
+                    <span className={`absolute inset-y-0 left-0 rounded-full ${tom.barra}`} style={{ width: `${Math.max(3, (m.segundos / maior) * 100)}%` }} />
+                    {base ? <span className="absolute -inset-y-1 w-px bg-foreground/40" style={{ left: `${(base / maior) * 100}%` }} aria-hidden /> : null}
+                  </span>
+                  <span className="text-right font-mono">{formatDuration(m.segundos)}</span>
+                  <span className={`rounded-full px-1.5 text-center font-mono text-[11px] ${m.status === "igual" ? "text-muted-foreground" : `${tom.texto} ${tom.fundo}`}`}>
+                    {variacao(m.segundos, base)}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-2 text-[11px] text-muted-foreground">A linha fina marca o tempo base.</p>
+          {medicoes.length > visiveis && (
+            <Button variant="ghost" size="sm" className="mt-1" onClick={() => setVisiveis((v) => v + POR_PAGINA)}>
+              Mostrar mais ({medicoes.length - visiveis})
+            </Button>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 export function TempoCasoPainel({ caso, aberto, moduloSlug, onClose, onBaseTrocada }: {
   caso: AtrasoRodagem | null;
   /** Aberto sem depender do caso: o caso continua na tela enquanto o painel fecha. */
@@ -65,7 +120,6 @@ export function TempoCasoPainel({ caso, aberto, moduloSlug, onClose, onBaseTroca
   const estaAberto = aberto ?? !!caso;
   const voltarFoco = useFocoDeVolta(estaAberto);
   const { data, isLoading, isError } = useHistoricoTempo(nodeId);
-  const [visiveis, setVisiveis] = useState(POR_PAGINA);
   const [confirmando, setConfirmando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const podeRegravar = usePermissao("regravar");
@@ -74,7 +128,6 @@ export function TempoCasoPainel({ caso, aberto, moduloSlug, onClose, onBaseTroca
   const base = data?.base_segundos ?? (caso ? caso.base_segundos ?? hmsParaSegundos(caso.tempo_padrao) : null) ?? null;
   const atual = caso ? caso.atual_segundos ?? hmsParaSegundos(caso.tempo_atual) ?? 0 : 0;
   const medicoes = data?.medicoes ?? [];
-  const maior = Math.max(1, base ?? 0, ...medicoes.map((m) => m.segundos));
   const podeTrocar = podeRegravar && podeNoModulo && atual > 0 && atual !== base;
 
   const trocar = async () => {
@@ -94,7 +147,7 @@ export function TempoCasoPainel({ caso, aberto, moduloSlug, onClose, onBaseTroca
   };
 
   return (
-    <Sheet open={estaAberto} onOpenChange={(abrir) => { if (!abrir) { onClose(); setVisiveis(POR_PAGINA); } }}>
+    <Sheet open={estaAberto} onOpenChange={(abrir) => { if (!abrir) onClose(); }}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md" onCloseAutoFocus={voltarFoco}>
         {caso && (
           <>
@@ -135,48 +188,7 @@ export function TempoCasoPainel({ caso, aberto, moduloSlug, onClose, onBaseTroca
               <p className="mt-4 text-xs text-muted-foreground">Só quem pode regravar arquivos troca o tempo base.</p>
             ) : null}
 
-            <h3 className="mt-6 text-sm font-semibold">Histórico</h3>
-            {isLoading ? (
-              <div className="mt-3 space-y-2">{[...Array(5)].map((_, i) => <Skeleton key={i} className="h-5" />)}</div>
-            ) : isError ? (
-              <p className="mt-2 text-sm text-muted-foreground">Não foi possível carregar o histórico deste caso.</p>
-            ) : medicoes.length === 0 ? (
-              <p className="mt-2 text-sm text-muted-foreground">Ainda não há medições deste caso no banco.</p>
-            ) : (
-              <>
-                <ol className="mt-3 space-y-1.5" aria-label="Tempo do caso em cada rodagem, da mais recente para a mais antiga">
-                  {medicoes.slice(0, visiveis).map((m) => {
-                    const tom = tomDoStatus(m.status);
-                    const destaque = caso.medido_em === m.medido_em;
-                    const quando = formatDateTime(m.medido_em);
-                    const versao = formatarVersao(m.versao);
-                    return (
-                      <li key={m.medido_em} className={`grid grid-cols-[40px_88px_minmax(0,1fr)_44px_46px] items-center gap-2 rounded px-1 py-0.5 text-xs ${destaque ? "bg-muted/60" : ""}`}>
-                        {/* So dia/mes na linha; data e hora completas ao passar o mouse. */}
-                        <span className="text-muted-foreground" title={`${quando}${destaque ? " (esta rodagem)" : ""}`}>{quando.slice(0, 5)}</span>
-                        <span className={`truncate ${versao ? "" : "text-muted-foreground"}`} title={versao || "Rodagem não registrada no AgenteTC"}>
-                          {versao || "—"}
-                        </span>
-                        <span className="relative h-1.5 rounded-full bg-muted">
-                          <span className={`absolute inset-y-0 left-0 rounded-full ${tom.barra}`} style={{ width: `${Math.max(3, (m.segundos / maior) * 100)}%` }} />
-                          {base ? <span className="absolute -inset-y-1 w-px bg-foreground/40" style={{ left: `${(base / maior) * 100}%` }} aria-hidden /> : null}
-                        </span>
-                        <span className="text-right font-mono">{formatDuration(m.segundos)}</span>
-                        <span className={`rounded-full px-1.5 text-center font-mono text-[11px] ${m.status === "igual" ? "text-muted-foreground" : `${tom.texto} ${tom.fundo}`}`}>
-                          {variacao(m.segundos, base)}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ol>
-                <p className="mt-2 text-[11px] text-muted-foreground">A linha fina marca o tempo base.</p>
-                {medicoes.length > visiveis && (
-                  <Button variant="ghost" size="sm" className="mt-1" onClick={() => setVisiveis((v) => v + POR_PAGINA)}>
-                    Mostrar mais ({medicoes.length - visiveis})
-                  </Button>
-                )}
-              </>
-            )}
+            <HistoricoTempoLista key={caso.codigo_teste} medicoes={medicoes} base={base} destaqueEm={caso.medido_em} isLoading={isLoading} isError={isError} />
           </>
         )}
       </SheetContent>

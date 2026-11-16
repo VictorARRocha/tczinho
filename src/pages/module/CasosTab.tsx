@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useDebounce } from "@/hooks/useDebounce";
 import { Empty, SEM_RESULTADO, ToggleChip } from "./common";
+import { ResumoCasoPainel } from "./ResumoCasoPainel";
 
 const MAX_RESULTADOS = 200;
 
@@ -373,7 +374,8 @@ function SeloGrupoDesativado({ id }: { id: string }) {
   );
 }
 
-/** Caso: uma linha (numero, nome, chamado com link do Kanboard, situacao). Clicar na linha abre a descricao. */
+/** Caso: uma linha (numero, nome, chamado com link do Kanboard, situacao). Clicar na linha abre o Resumo do caso
+ *  (descricao e historico de tempo). */
 function LinhaCaso({ no, mostrarCaminho }: { no: No; mostrarCaminho?: boolean }) {
   const info = useDesativado()(no.id);
   const [aberto, setAberto] = useState(false);
@@ -383,7 +385,7 @@ function LinhaCaso({ no, mostrarCaminho }: { no: No; mostrarCaminho?: boolean })
   return (
     <div className={cn("group rounded-md", aberto && "bg-muted/40")}>
       {/* A linha toda abre o caso; o chamado e um link para o Kanboard (nao abre a linha). */}
-      <div className="flex items-center gap-2" onClick={(e) => { if (!(e.target as HTMLElement).closest("a, button")) setAberto((v) => !v); }}>
+      <div className="flex items-center gap-2" onClick={(e) => { if (!(e.target as HTMLElement).closest("a, button")) setAberto(true); }}>
         <div className="flex min-w-0 flex-1 cursor-pointer items-center rounded-md px-2 py-1.5 transition-colors hover:bg-muted/40 max-md:min-h-11">
           <span className="min-w-0 flex-1">
             {mostrarCaminho && no.caminho.length > 0 && (
@@ -391,7 +393,7 @@ function LinhaCaso({ no, mostrarCaminho }: { no: No; mostrarCaminho?: boolean })
             )}
             {/* No celular quebra como texto (numero, nome e chamado ocupam a largura toda); no computador, uma linha. */}
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:flex-nowrap sm:items-center">
-              <button type="button" aria-expanded={aberto} onClick={() => setAberto((v) => !v)}
+              <button type="button" aria-haspopup="dialog" onClick={() => setAberto(true)}
                 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-left sm:flex-nowrap sm:items-center">
                 <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"><Realce texto={no.id} /></span>
                 <span className={cn("min-w-0 text-sm sm:truncate", info && "line-through text-muted-foreground")}><Realce texto={no.nome} /></span>
@@ -426,29 +428,40 @@ function LinhaCaso({ no, mostrarCaminho }: { no: No; mostrarCaminho?: boolean })
               {info.viaGrupo ? "grupo desmarcado" : "mod_xml"}
             </span>
           )}
-          {/* Seta no fim da linha (alinhada em todos os casos): aparece ao passar o mouse ou com o caso aberto. */}
-          <button type="button" tabIndex={-1} aria-hidden onClick={() => setAberto((v) => !v)}
+          {/* Seta no fim da linha (alinhada em todos os casos): aparece ao passar o mouse ou com o resumo aberto. */}
+          <button type="button" tabIndex={-1} aria-hidden onClick={() => setAberto(true)}
             className={cn("rounded p-0.5 text-muted-foreground/70 transition-opacity", aberto ? "opacity-100" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100")}>
-            <ChevronDown className={cn("h-3.5 w-3.5 transition-transform duration-200 ease-out-strong", aberto && "rotate-180")} />
+            <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
       {aberto && (
-        <div className="space-y-2 px-2 pb-3 pl-9 text-xs">
+        <ResumoCasoPainel id={no.id} nome={no.nome} aberto={aberto} onClose={() => setAberto(false)}>
+          {no.codigos.length > 0 && (
+            <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+              {no.codigos.map((codigo) => (
+                <a key={codigo} href={linkKanboard(codigo)} target="_blank" rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 font-mono text-primary underline-offset-2 hover:underline">
+                  #{codigo}
+                  <ExternalLink className="h-3 w-3" aria-hidden />
+                </a>
+              ))}
+            </p>
+          )}
           {descricao ? (
             <p className="leading-relaxed text-muted-foreground"><TextoComLinks texto={descricao} /></p>
           ) : (
             <p className="text-muted-foreground">Sem descrição no .mds.</p>
           )}
           {marcado && (
-            <p className="text-warning">
+            <p className="text-xs text-warning">
               {info?.viaGrupo
                 ? `Fica de fora porque o grupo [${info.viaGrupo}] está desmarcado no mod_xml.`
                 : `${marcado.reason || "Desmarcado pelo mod_xml.py"}. Para mudar, edite a lista no mod_xml.py.`}
             </p>
           )}
-        </div>
+        </ResumoCasoPainel>
       )}
     </div>
   );

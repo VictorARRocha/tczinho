@@ -10,11 +10,20 @@ const auth = { isAdmin: false, profile: { username: "ana", permissions: ["rodage
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => auth }));
 
 const api = { desativados: [] as CasoDesativado[] };
+const historico = (node_id: string) => ({
+  node_id, base_segundos: 120, base_origem: "primeira_medicao", base_definida_em: "2026-10-01T10:00:00+00:00",
+  base_definida_por: null, base_anterior_segundos: null, limite_segundos: 60,
+  medicoes: [
+    { medido_em: "2026-11-12T22:00:00+00:00", segundos: 200, versao: "PROXIMA1.26.11.0", status: "mais_lento" },
+    { medido_em: "2026-11-10T22:00:00+00:00", segundos: 125, versao: "PROXIMA1.26.11.0", status: "igual" },
+  ],
+});
 vi.mock("@/services/data", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/data")>();
   return {
     ...actual,
     fetchCasosDesativados: async () => api.desativados,
+    fetchHistoricoTempo: async (nodeId: string) => historico(nodeId),
   };
 });
 
@@ -66,9 +75,15 @@ function abrirContabil() {
   fireEvent.click(screen.getByRole("button", { name: /^3\s*Contábil/ }));
 }
 
-/** Abre a linha do caso (descricao e Kanboard ficam ali dentro). */
+/** Clica no caso: abre o Resumo do caso (descricao, chamados e historico de tempo). */
 function abrirCaso(id: string) {
   fireEvent.click(screen.getByRole("button", { name: new RegExp("^" + id.replace(/\./g, "\\.") + "(?!\\.)") }));
+  return screen.getByRole("dialog");
+}
+
+/** Fecha o Resumo do caso (Esc), devolvendo a lista. */
+function fecharResumo() {
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
 }
 
 describe("Casos de teste (lista do modulo)", () => {
@@ -92,7 +107,7 @@ describe("Casos de teste (lista do modulo)", () => {
     expect(screen.queryByRole("button", { name: /falharam/ })).toBeNull();
   });
 
-  it("caso em uma linha; clicar abre a descricao com o chamado separado", () => {
+  it("caso em uma linha; clicar abre o Resumo do caso com a descricao e o historico de tempo", async () => {
     renderAba(<CasosTab hierarchy={ARVORE} />);
     abrirContabil();
     fireEvent.click(screen.getByRole("button", { name: /Planos/ }));
@@ -105,14 +120,19 @@ describe("Casos de teste (lista do modulo)", () => {
     fireEvent.click(link);
     expect(screen.queryByText("Cadastra o plano e confere o balancete.")).toBeNull();
     expect(screen.queryByText("Cadastra o plano e confere o balancete.")).toBeNull(); // fechado: so a linha
-    abrirCaso("3.1.2.1");
-    expect(screen.getByText("Cadastra o plano e confere o balancete.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^3\.1\.2\.1/ })).toHaveAttribute("aria-expanded", "true");
-    // Sem o botao "Abrir no Kanboard" dentro do caso aberto (o link fica so no codigo).
-    expect(screen.getAllByRole("link", { name: "Abrir #171353 no Kanboard" })).toHaveLength(1);
-    // Clicar no espaco vazio da linha tambem abre/fecha.
-    fireEvent.click(screen.getByText("Plano de contas").closest("button")!.parentElement!.parentElement!);
+    const resumo = abrirCaso("3.1.2.1");
+    expect(within(resumo).getByText("CT [3.1.2.1]")).toBeInTheDocument();
+    expect(within(resumo).getByText("Cadastra o plano e confere o balancete.")).toBeInTheDocument();
+    expect(within(resumo).getByRole("link", { name: /#171353/ })).toHaveAttribute("href", "https://kanboard.sci.com.br/sprint/0/solicitacao/171353");
+    // Historico de tempo, como no painel da aba Performance.
+    expect(await within(resumo).findByRole("list", { name: /Tempo do caso em cada rodagem/ })).toBeInTheDocument();
+    expect(within(resumo).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(resumo).getByText("primeira medição, em 01/10/2026")).toBeInTheDocument();
+    fecharResumo();
     expect(screen.queryByText("Cadastra o plano e confere o balancete.")).toBeNull();
+    // Clicar no espaco vazio da linha tambem abre.
+    fireEvent.click(screen.getByText("Plano de contas").closest("button")!.parentElement!.parentElement!);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Cadastra o plano e confere o balancete.");
   });
 
   it("sem os botoes de desativar, reativar ou copiar", async () => {
@@ -170,7 +190,8 @@ describe("Casos de teste (lista do modulo)", () => {
     const marcas = () => Array.from(container.querySelectorAll("mark"), (m) => m.textContent);
     expect(marcas()).toEqual(["Lançamento", "Lançamento", "Lançamento"]); // o grupo "Lançamentos" + os 2 casos
     abrirCaso("3.1.10.2");
-    expect(marcas()).toContain("lançamento"); // tambem na descricao aberta
+    expect(Array.from(document.querySelectorAll("[role=dialog] mark"), (m) => m.textContent)).toContain("lançamento"); // tambem no resumo
+    fecharResumo();
     fireEvent.change(screen.getByRole("textbox", { name: "Buscar casos de teste" }), { target: { value: "#171353" } });
     await waitFor(() => expect(marcas()).toEqual(["#171353"]));
   });
@@ -189,8 +210,10 @@ describe("Casos de teste (lista do modulo)", () => {
     expect(screen.getAllByText("grupo desmarcado")).toHaveLength(2);
     abrirCaso("3.1.2.1");
     expect(screen.getByText(`${MOTIVO}. Para mudar, edite a lista no mod_xml.py.`)).toBeInTheDocument();
+    fecharResumo();
     abrirCaso("3.1.10.2");
     expect(screen.getByText(/Fica de fora porque o grupo \[3\.1\.10\] está desmarcado no mod_xml/)).toBeInTheDocument();
+    fecharResumo();
     // Filtro dos desmarcados (na lista, um item por caso).
     fireEvent.click(screen.getByRole("button", { name: "Lista" }));
     fireEvent.click(screen.getByRole("button", { name: "Só os desmarcados" }));
@@ -220,7 +243,6 @@ describe("Casos de teste (lista do modulo)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Kanboard/ }));
     expect(screen.getByText("#252397")).toBeInTheDocument();
     expect(screen.getByText("#245993")).toBeInTheDocument();
-    abrirCaso("3.2.1");
     const link = (nome: RegExp) => screen.getByRole("link", { name: nome });
     expect(link(/Abrir #252397 no Kanboard/)).toHaveAttribute("href", "https://kanboard.sci.com.br/sprint/0/solicitacao/252397");
     expect(link(/Abrir #252397 no Kanboard/)).toHaveAttribute("target", "_blank");
@@ -232,12 +254,13 @@ describe("Casos de teste (lista do modulo)", () => {
     // Sem codigo: nada de link na linha (2 + procedure + 2 + 2 = 7).
     expect(screen.getAllByRole("link", { name: /no Kanboard/ })).toHaveLength(7);
     // Varios codigos no inicio ("#a e #b -"): todos na linha, nenhum sobra na descricao.
-    abrirCaso("3.2.5");
-    expect(screen.getByText("Relatorio de apoio")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "#251535" })).not.toBeInTheDocument();
-    // O texto aberto continua inteiro, com os chamados como link.
-    abrirCaso("3.2.4");
-    expect(screen.getByRole("link", { name: "#93721" })).toBeInTheDocument();
+    const resumo = abrirCaso("3.2.5");
+    expect(within(resumo).getByText("Relatorio de apoio")).toBeInTheDocument();
+    expect(within(resumo).getAllByRole("link", { name: /#251535/ })).toHaveLength(1); // so na lista de chamados
+    fecharResumo();
+    // O texto aberto continua inteiro, com os chamados como link (e na lista de chamados do resumo).
+    expect(within(abrirCaso("3.2.4")).getAllByRole("link", { name: /#93721/ })).toHaveLength(2);
+    fecharResumo();
     // A busca acha pelo codigo, inclusive o que so esta na procedure.
     fireEvent.change(screen.getByRole("textbox", { name: "Buscar casos de teste" }), { target: { value: "245993" } });
     expect(within(await screen.findByRole("list", { name: "Casos encontrados" })).getByText("So na procedure")).toBeInTheDocument();
