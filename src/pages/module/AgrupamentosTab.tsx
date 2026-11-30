@@ -5,7 +5,7 @@ import type { Falha, Agrupamento } from "@/types/db";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, RefreshCw } from "lucide-react";
 import { SeverityBadge } from "@/components/Badges";
 import { toast } from "sonner";
 import { fixMojibake } from "./caseText";
@@ -99,7 +99,7 @@ export function AgrupamentosTab({ runId, grupos, falhas, links, onSelect, onRelo
           casos,
           semVinculo,
         };
-      });
+      }).sort((a, b) => b.quantidade - a.quantidade); // mais casos em cima; empate fica na ordem da API
     }
     // Sem agrupamentos no DB: gera direto a partir das falhas
     const agg = new Map<string, { titulo: string; tipo: string; casos: Falha[]; classes: Map<string, number>; sevs: Map<string, number> }>();
@@ -129,6 +129,8 @@ export function AgrupamentosTab({ runId, grupos, falhas, links, onSelect, onRelo
   }, [grupos, falhas, links, indices]);
 
   const filteredItems = useMemo(() => items.filter((g) => g.quantidade > 1), [items]);
+  // Grupos da IA com um caso so: nao viram card, vao juntos no bloco "Falhas de um caso so".
+  const unicos = useMemo(() => items.filter((g) => !g.isVisual && g.quantidade <= 1 && g.casos.length > 0), [items]);
 
   const [aiGrouped, setAiGrouped] = useState(false);
   const [aiError, setAiError] = useState(false);
@@ -139,13 +141,14 @@ export function AgrupamentosTab({ runId, grupos, falhas, links, onSelect, onRelo
 
       {!aiGrouped ? (
         aiError ? null : <Empty text="Use “Agrupar falhas” para a IA juntar as falhas parecidas desta rodagem." />
-      ) : filteredItems.length === 0 ? (
-        <Empty text="Sem agrupamentos com múltiplos casos." />
       ) : (
         <>
-          {filteredItems.map((g) => (
+          {filteredItems.length === 0 ? (
+            <Empty text="Sem agrupamentos com múltiplos casos." />
+          ) : filteredItems.map((g) => (
             <AgrupamentoCard key={g.id} g={g} onSelect={onSelect} />
           ))}
+          {unicos.length > 0 && <FalhasUnicasCard grupos={unicos} onSelect={onSelect} />}
         </>
       )}
     </div>
@@ -288,13 +291,62 @@ function AiGroupingPanel({ runId, onReload, onGroupedChange, onErrorChange }: { 
   );
 }
 
-function AgrupamentoCard({ g, onSelect }: { g: AgrupamentoCardItem; onSelect: (f: Falha) => void }) {
-  const [open, setOpen] = useState(false);
+/** Titulo e descricao do grupo para exibir; titulo generico da IA ("InformacaoErro", "Erro tecnico...") cede lugar a descricao. */
+function textoDoGrupo(g: AgrupamentoCardItem): { titulo: string; descricao: string } {
   const rawTitulo = fixMojibake(g.titulo || "");
   const rawDescricao = fixMojibake(g.descricao || "");
   const tituloParecePlaceholder = /informacaoerro/i.test(rawTitulo) || /^erro t[eé]cnico/i.test(rawTitulo);
-  const displayTitulo = tituloParecePlaceholder && rawDescricao ? rawDescricao : rawTitulo;
-  const displayDescricao = tituloParecePlaceholder && rawDescricao ? "" : rawDescricao;
+  return tituloParecePlaceholder && rawDescricao ? { titulo: rawDescricao, descricao: "" } : { titulo: rawTitulo, descricao: rawDescricao };
+}
+
+/** Falhas que a IA deixou sozinhas num grupo: uma linha por caso, com a causa, para conferir se ha algo novo. */
+function FalhasUnicasCard({ grupos, onSelect }: { grupos: AgrupamentoCardItem[]; onSelect: (f: Falha) => void }) {
+  const [open, setOpen] = useState(true);
+  const linhas = grupos.flatMap((g) => g.casos.map((f) => ({ f, causa: textoDoGrupo(g).titulo })));
+  return (
+    <Card className="border-dashed p-4 sm:p-5">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-start justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+        <span className="min-w-0">
+          <span className="font-semibold">Falhas de um caso só</span>
+          <span className="block text-xs text-muted-foreground mt-0.5">Não se juntaram a nenhum outro caso. Vale ler se tem algo novo.</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          <Badge variant="outline" className="font-mono">×{linhas.length}</Badge>
+          {open ? <ChevronUp className="h-4 w-4 text-muted-foreground" aria-hidden /> : <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden />}
+        </span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-2">
+          {linhas.map(({ f, causa }) => {
+            const idCaso = f.id_caso_teste || "";
+            const titulo = `${idCaso ? `[${idCaso}] ` : ""}${f.caso_teste_provavel || f.erro_titulo || "Caso"}`;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                className="flex w-full items-center gap-3 rounded-lg border border-border/60 bg-secondary/40 p-3 text-left transition-[background-color,transform] duration-150 ease-out-strong hover:bg-secondary/70 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => onSelect(f)}
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm font-medium truncate" title={titulo}>{titulo}</span>
+                  {causa && <span className="block text-xs text-muted-foreground mt-0.5">Causa: {causa}</span>}
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs text-primary">
+                  Ver detalhe <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function AgrupamentoCard({ g, onSelect }: { g: AgrupamentoCardItem; onSelect: (f: Falha) => void }) {
+  const [open, setOpen] = useState(false);
+  const { titulo: displayTitulo, descricao: displayDescricao } = textoDoGrupo(g);
   const acao = fixMojibake(g.acao_recomendada || "");
 
   return (
