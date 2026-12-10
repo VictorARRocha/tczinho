@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { codigosDoCaso, linkKanboard } from "@/lib/codigosCaso";
 import { useDebounce } from "@/hooks/useDebounce";
 import { Empty, SEM_RESULTADO, ToggleChip } from "./common";
 import { ResumoCasoPainel } from "./ResumoCasoPainel";
@@ -102,20 +103,6 @@ function montarArvore(nodes: TestcaseHierarchyNode[]): No[] {
   return nivel.sort((a, b) => compararIds(a.id, b.id));
 }
 
-/** Cartao do caso no Kanboard. O numero da sprint na URL nao importa (qualquer valor abre o cartao). */
-const linkKanboard = (codigo: string) => `https://kanboard.sci.com.br/sprint/0/solicitacao/${codigo}`;
-
-const CODIGO = /#\s?(\d{4,})/g;
-
-/** Chamados do caso: todos os "#codigo" da descricao, na ordem e sem repetir (um caso pode ter o
- *  chamado original e outros que incrementaram o teste). Sem nenhum, o final do nome da procedure
- *  (pConsultaFeriado_245993), que bate com a descricao em quase todos os casos. */
-function codigosDoCaso(n: TestcaseHierarchyNode): string[] {
-  const daDescricao = [...new Set(Array.from((n.descricao || "").matchAll(CODIGO), (m) => m[1]))];
-  if (daDescricao.length) return daDescricao;
-  const daProcedure = (n.procedure_name || "").match(/(?:^|_)(\d{4,})$/)?.[1];
-  return daProcedure ? [daProcedure] : [];
-}
 
 /** Descricao com os "#numeros" do meio do texto (outros chamados citados) como links do Kanboard. */
 function TextoComLinks({ texto }: { texto: string }) {

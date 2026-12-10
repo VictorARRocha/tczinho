@@ -12,6 +12,9 @@
 //   GET  /testcase-hierarchy?module=contabil
 //   GET  /rerun-requests  |  POST /rerun-requests  |  POST /rerun-requests/:id/cancel
 //   GET  /run-presets  |  POST /run-presets  |  PATCH /run-presets/:id  |  POST /run-presets/:id/delete
+//   GET  /test-requests  |  POST /test-requests  |  PATCH /test-requests/:id  |  POST /test-requests/:id/delete
+//   GET  /test-requests/kanboard-sync  |  POST /test-requests/kanboard-sync
+//   GET  /test-requests/kanboard-card/{codigo} (le um cartao, nao grava)
 //   GET  /runs/:id/regravacao  |  GET /regravacoes?run_id=  |  POST /regravacoes  |  POST /regravacoes/:id/cancel
 //   GET  /merge/branches  |  GET /merges  |  POST /merges  |  POST /merges/:id/confirm  |  POST /merges/:id/cancel
 //   GET  /testcase-times/:id  |  POST /testcase-times/:id/base
@@ -21,6 +24,7 @@
 // =====================================================================
 import type {
   QaDataSource, CreateRerunPayload, ModuleLatestRun, RunPreset, SaveRunPresetPayload, CasoDesativado, HistoricoTempo,
+  SolicitacaoTeste, SalvarSolicitacaoPayload, BuscaKanboard, CartaoKanboard,
   RegravacaoCandidatos, RegravacaoPedido, CreateRegravacaoPayload,
   MergeBranches, VersoesUnico, MergePedido, ConfirmMergePayload, CreateMergePayload,
   ImportPedido,
@@ -355,6 +359,24 @@ export const ApiQaDataSource: QaDataSource = {
 
   deleteRunPreset: (id: string) =>
     req<unknown>(`/run-presets/${encodeURIComponent(id)}/delete`, { method: "POST", body: "{}" }).then(() => undefined),
+
+  fetchSolicitacoes: (entregues: boolean) => req<SolicitacaoTeste[]>(`/test-requests${entregues ? "?entregues=1" : ""}`),
+
+  criarSolicitacao: (payload: SalvarSolicitacaoPayload) =>
+    req<SolicitacaoTeste>(`/test-requests`, { method: "POST", body: JSON.stringify(payload) }),
+
+  editarSolicitacao: (id: string, payload: SalvarSolicitacaoPayload) =>
+    req<SolicitacaoTeste>(`/test-requests/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
+
+  excluirSolicitacao: (id: string) =>
+    req<unknown>(`/test-requests/${encodeURIComponent(id)}/delete`, { method: "POST", body: "{}" }).then(() => undefined),
+
+  fetchBuscaKanboard: () => req<BuscaKanboard>(`/test-requests/kanboard-sync`),
+
+  buscarNoKanboard: () => req<BuscaKanboard>(`/test-requests/kanboard-sync`, { method: "POST", body: "{}" }),
+
+  lerCartaoKanboard: (codigo: string) =>
+    req<CartaoKanboard>(`/test-requests/kanboard-card/${encodeURIComponent(codigo.trim().replace(/^#/, ""))}`),
 
   fetchHistoricoTempo: (nodeId: string) => req<HistoricoTempo>(`/testcase-times/${encodeURIComponent(nodeId)}`),
 

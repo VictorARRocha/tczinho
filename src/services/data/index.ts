@@ -14,7 +14,7 @@ export type {
   QaDataSource, CreateRerunPayload, ModuleLatestRun, RunPreset, RunPresetMode, SaveRunPresetPayload, CasoDesativado, HistoricoTempo,
   RegravacaoItem, RegravacaoCandidatos, RegravacaoPedido, RegravacaoResultadoItem, CreateRegravacaoPayload,
   SvnBranch, MergeBranches, VersoesUnico, MergePedido, MergePreview, MergeRevisao, MergeArquivo, MergeConflito, ConfirmMergePayload, CreateMergePayload,
-  ImportPedido,
+  ImportPedido, SolicitacaoTeste, SalvarSolicitacaoPayload, TipoSolicitacao, PrioridadeSolicitacao, BuscaKanboard, CartaoKanboard,
 } from "./types";
 export { ApiQaDataSource } from "./apiSource";
 export { getDataConfig } from "./config";
@@ -59,6 +59,14 @@ export const createRunPreset = (payload: import("./types").SaveRunPresetPayload)
 export const updateRunPreset = (id: string, payload: import("./types").SaveRunPresetPayload) =>
   qaData.updateRunPreset(id, payload);
 export const deleteRunPreset = (id: string) => qaData.deleteRunPreset(id);
+export const fetchSolicitacoes = (entregues: boolean) => qaData.fetchSolicitacoes(entregues);
+export const criarSolicitacao = (payload: import("./types").SalvarSolicitacaoPayload) => qaData.criarSolicitacao(payload);
+export const editarSolicitacao = (id: string, payload: import("./types").SalvarSolicitacaoPayload) =>
+  qaData.editarSolicitacao(id, payload);
+export const excluirSolicitacao = (id: string) => qaData.excluirSolicitacao(id);
+export const fetchBuscaKanboard = () => qaData.fetchBuscaKanboard();
+export const buscarNoKanboard = () => qaData.buscarNoKanboard();
+export const lerCartaoKanboard = (codigo: string) => qaData.lerCartaoKanboard(codigo);
 export const fetchHistoricoTempo = (nodeId: string) => qaData.fetchHistoricoTempo(nodeId);
 export const trocarBaseTempo = (nodeId: string, segundos: number) => qaData.trocarBaseTempo(nodeId, segundos);
 export const fetchCasosDesativados = (slug: string) => qaData.fetchCasosDesativados(slug);

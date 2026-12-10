@@ -1,0 +1,146 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import type { BuscaKanboard, CartaoKanboard, SalvarSolicitacaoPayload, SolicitacaoTeste, TestcaseHierarchyNode } from "@/services/data";
+
+const auth = { isAdmin: false, profile: { username: "ana", permissions: ["solicitar_testes"] as string[], modules: ["contabil", "folha"] } };
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => auth }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
+
+const sol = (id: string, nome: string, extra: Partial<SolicitacaoTeste> = {}): SolicitacaoTeste => ({
+  id, nome, modulo: "folha", codigo_fabrica: null, tipo: "incremental", prioridade: "media", observacoes: null, codigo_tc: null,
+  nome_tc: null, data_entrega: null, versao: "1.26.12.0", responsavel: "Gilberto", situacao_kanboard: null, origem: "manual",
+  solicitado_por: "ana", created_at: "2026-12-01T17:21:00Z", updated_at: "2026-12-01T17:21:00Z", ...extra,
+});
+const ABERTA = sol("s1", "Reclamatória trabalhista", { codigo_fabrica: "185438" });
+const ENTREGUE = sol("s2", "Competência nos protocolos", { data_entrega: "2026-12-02" });
+
+const caso: TestcaseHierarchyNode = {
+  node_id: "1.4.2", node_name: "Reclamatória S-2500", node_type: "caso", descricao: "#185438 - eventos S-2500 e S-2501",
+  parent_node_id: "1.4", full_path_ids: null, full_path_names: null, full_path_label: null, script_name: null,
+  procedure_name: "pReclamatoria", modulo_codigo: "1", modulo_nome: "Folha", sistema: "Unico",
+};
+
+const api = vi.hoisted(() => ({
+  fetchSolicitacoes: vi.fn<(entregues: boolean) => Promise<SolicitacaoTeste[]>>(),
+  criarSolicitacao: vi.fn<(payload: SalvarSolicitacaoPayload) => Promise<unknown>>(async () => ({})),
+  buscarNoKanboard: vi.fn<() => Promise<BuscaKanboard>>(),
+  fetchBuscaKanboard: vi.fn<() => Promise<BuscaKanboard>>(),
+  lerCartaoKanboard: vi.fn<(codigo: string) => Promise<CartaoKanboard>>(),
+}));
+vi.mock("@/services/data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/data")>()),
+  fetchModules: async () => [],
+  fetchSolicitacoes: api.fetchSolicitacoes,
+  criarSolicitacao: api.criarSolicitacao,
+  buscarNoKanboard: api.buscarNoKanboard,
+  fetchBuscaKanboard: api.fetchBuscaKanboard,
+  lerCartaoKanboard: api.lerCartaoKanboard,
+  fetchTestcaseHierarchy: async () => [caso],
+}));
+
+import { queryClient } from "@/lib/queryClient";
+import CasosDeTeste from "@/pages/CasosDeTeste";
+
+function renderAba() {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/casos-de-teste?tab=solicitacoes"]}>
+        <Routes><Route path="/casos-de-teste" element={<CasosDeTeste />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  queryClient.clear();
+  api.fetchSolicitacoes.mockImplementation(async (entregues: boolean) => (entregues ? [ABERTA, ENTREGUE] : [ABERTA]));
+  api.criarSolicitacao.mockClear();
+  Object.values(toast).forEach((f) => f.mockClear());
+  auth.profile = { username: "ana", permissions: ["solicitar_testes"], modules: ["contabil", "folha"] };
+});
+
+describe("Solicitações de teste", () => {
+  it("lista as que aguardam entrega e mostra as entregues só no filtro", async () => {
+    renderAba();
+    expect(await screen.findByText("Reclamatória trabalhista")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "#185438" })).toHaveAttribute("href", "https://kanboard.sci.com.br/sprint/0/solicitacao/185438");
+    expect(screen.queryByText("Competência nos protocolos")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(await screen.findByText("Competência nos protocolos")).toBeInTheDocument();
+    expect(screen.getByText("02/12/2026")).toBeInTheDocument();
+  });
+
+  it("sem a permissão não oferece criar e abre só para leitura", async () => {
+    auth.profile = { username: "leo", permissions: [], modules: ["folha"] };
+    renderAba();
+    fireEvent.click(await screen.findByRole("button", { name: "Reclamatória trabalhista" }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).getByLabelText("Nome da solicitação *")).toBeDisabled();
+    expect(within(dialogo).queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Nova solicitação/ })).not.toBeInTheDocument();
+  });
+
+  it("cria no primeiro módulo da pessoa", async () => {
+    renderAba();
+    fireEvent.click(await screen.findByRole("button", { name: /Nova solicitação/ }));
+    const dialogo = await screen.findByRole("dialog");
+    fireEvent.change(within(dialogo).getByLabelText("Nome da solicitação *"), { target: { value: "Plano de tarefas" } });
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(api.criarSolicitacao).toHaveBeenCalled());
+    expect(api.criarSolicitacao.mock.calls[0][0]).toMatchObject({ modulo: "folha", nome: "Plano de tarefas", tipo: null, prioridade: "media" });
+  });
+
+  it("preenche a nova solicitação pelo número do cartão", async () => {
+    const cartao: CartaoKanboard = {
+      codigo_fabrica: "255604", nome: "Competência nos protocolos", modulo: "contabil", tipo: "erro_versao", versao: "1.26.12.0",
+      responsavel: "Gilberto", situacao_kanboard: "TESTE", quadro: "ÚNICO Contábil - 1.26.12.0", ja_existe: false,
+    };
+    api.lerCartaoKanboard.mockResolvedValueOnce(cartao).mockResolvedValueOnce({ ...cartao, ja_existe: true });
+    renderAba();
+    fireEvent.click(await screen.findByRole("button", { name: /Nova solicitação/ }));
+    const dialogo = await screen.findByRole("dialog");
+    const preencher = within(dialogo).getByRole("button", { name: /Preencher/ });
+    expect(preencher).toBeDisabled();
+    fireEvent.change(within(dialogo).getByLabelText("Código da solicitação da fábrica"), { target: { value: "#255604" } });
+    fireEvent.click(preencher);
+    await waitFor(() => expect(within(dialogo).getByLabelText("Nome da solicitação *")).toHaveValue("Competência nos protocolos"));
+    expect(api.lerCartaoKanboard).toHaveBeenCalledWith("#255604");
+    expect(within(dialogo).getByLabelText("Versão")).toHaveValue("1.26.12.0");
+    expect(toast.success).toHaveBeenCalledWith("Dados do cartão #255604 preenchidos.");
+
+    fireEvent.click(within(dialogo).getByRole("button", { name: /Preencher/ }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("Já existe uma solicitação com o cartão #255604."));
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(api.criarSolicitacao).toHaveBeenCalled());
+    expect(api.criarSolicitacao.mock.calls[0][0]).toMatchObject({ modulo: "contabil", codigo_fabrica: "255604", tipo: "erro_versao", responsavel: "Gilberto" });
+  });
+
+  it("busca no Kanboard e avisa quando não há nada novo", async () => {
+    api.buscarNoKanboard.mockResolvedValue({ status: "iniciada", rodando: true, solicitado_por: "ana" });
+    api.fetchBuscaKanboard.mockResolvedValue({ rodando: false, solicitado_por: "ana", novos: 0, atualizados: 1, erro: null });
+    renderAba();
+    fireEvent.click(await screen.findByRole("button", { name: /Buscar "Pronto para TC"/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("A lista já está atualizada."));
+    expect(screen.getByRole("button", { name: /Buscar "Pronto para TC"/ })).toBeEnabled();
+  });
+
+  it("com a busca de outra pessoa rodando, só acompanha e recebe o resultado", async () => {
+    api.buscarNoKanboard.mockResolvedValue({ status: "em_andamento", rodando: true, solicitado_por: "bia" });
+    api.fetchBuscaKanboard.mockResolvedValue({ rodando: false, solicitado_por: "bia", novos: 2, atualizados: 0, erro: null });
+    renderAba();
+    fireEvent.click(await screen.findByRole("button", { name: /Buscar "Pronto para TC"/ }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("já foi solicitada por bia")));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("2 novas solicitações adicionadas."));
+  });
+
+  it("mostra os casos que já citam o código da solicitação", async () => {
+    renderAba();
+    fireEvent.click(await screen.findByRole("button", { name: "Reclamatória trabalhista" }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(await within(dialogo).findByRole("link", { name: /\[1\.4\.2\] Reclamatória S-2500/ })).toHaveAttribute("href", "/casos-de-teste/folha");
+  });
+});

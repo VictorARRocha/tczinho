@@ -16,6 +16,8 @@ import {
   fetchModules,
   fetchRerunRequests,
   fetchRunPresets,
+  fetchSolicitacoes,
+  fetchBuscaKanboard,
   fetchCasosDesativados,
   fetchHistoricoTempo,
   fetchRegravacaoCandidatos,
@@ -41,6 +43,8 @@ export const queryKeys = {
   runFailures: (runId: string) => ["run-failures", runId] as const,
   rerunRequests: ["rerun-requests"] as const,
   runPresets: ["run-presets"] as const,
+  solicitacoes: (entregues: boolean) => ["test-requests", entregues] as const,
+  buscaKanboard: ["kanboard-sync"] as const,
   casosDesativados: (slug: string) => ["casos-desativados", slug] as const,
   historicoTempo: (nodeId: string) => ["historico-tempo", nodeId] as const,
   regravacaoCandidatos: (runId: string) => ["regravacao-candidatos", runId] as const,
@@ -113,6 +117,25 @@ export function useRunPresets() {
 
 export function invalidateRunPresets() {
   return queryClient.invalidateQueries({ queryKey: queryKeys.runPresets });
+}
+
+/** Solicitacoes de teste; `entregues` inclui as que ja tem data de entrega. */
+export function useSolicitacoes(entregues: boolean) {
+  return useQuery({ queryKey: queryKeys.solicitacoes(entregues), queryFn: () => fetchSolicitacoes(entregues), staleTime: 30_000 });
+}
+
+export function invalidateSolicitacoes() {
+  return queryClient.invalidateQueries({ queryKey: ["test-requests"] });
+}
+
+/** Estado da busca "Pronto para TC": so consulta enquanto a tela acompanha uma busca (a cada 2 s). */
+export function useBuscaKanboard(acompanhando: boolean) {
+  return useQuery({
+    queryKey: queryKeys.buscaKanboard,
+    queryFn: fetchBuscaKanboard,
+    enabled: acompanhando,
+    refetchInterval: acompanhando ? 2_000 : false,
+  });
 }
 
 /** Historico de tempo de um caso (painel da aba Performance). */

@@ -2,18 +2,20 @@
 // A API confere de novo em cada acao: a tela so evita oferecer o que a pessoa nao pode fazer.
 import type { AppUserProfile } from "@/services/authApi";
 
-export type Permissao = "rodagem" | "merge" | "regravar";
+export type Permissao = "rodagem" | "merge" | "regravar" | "solicitar_testes";
 
 export const PERMISSOES: { id: Permissao; label: string; descricao: string }[] = [
   { id: "rodagem", label: "Solicitar rodagem", descricao: "Pedir e cancelar rodagens no Jenkins (completa e reexecução), importar rodagens e salvar pré-definições." },
   { id: "merge", label: "Fazer merge", descricao: "Fazer merge entre branches do TC." },
   { id: "regravar", label: "Regravar arquivos", descricao: "Regravar no SVN os arquivos base das diferenças esperadas." },
+  { id: "solicitar_testes", label: "Solicitar testes", descricao: "Criar e editar solicitações de teste dos seus módulos e buscar os cartões \"Pronto para TC\" no Kanboard." },
 ];
 
 export const SEM_PERMISSAO: Record<Permissao, string> = {
   rodagem: "Você não tem permissão para solicitar rodagens. Peça a um administrador.",
   merge: "Você não tem permissão para fazer merge. Peça a um administrador.",
   regravar: "Você não tem permissão para regravar arquivos. Peça a um administrador.",
+  solicitar_testes: "Você não tem permissão para solicitar testes. Peça a um administrador.",
 };
 
 /** O admin pode tudo; os outros, so o que estiver na lista. */

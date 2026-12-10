@@ -53,6 +53,63 @@ export interface SaveRunPresetPayload {
   config?: Record<string, unknown>;
 }
 
+export type TipoSolicitacao = "inovacao" | "adaptativa" | "ajuste" | "incremental" | "erro_versao";
+export type PrioridadeSolicitacao = "alta" | "media" | "baixa";
+
+/** Solicitacao de teste (aba de Casos de teste): pedida por um analista ou trazida do Kanboard. */
+export interface SolicitacaoTeste {
+  id: string;
+  modulo: string;
+  nome: string;
+  codigo_fabrica: string | null;
+  tipo: TipoSolicitacao | null;
+  prioridade: PrioridadeSolicitacao;
+  observacoes: string | null;
+  codigo_tc: string | null;
+  nome_tc: string | null;
+  /** AAAA-MM-DD; preenchida = entregue (sai da lista). */
+  data_entrega: string | null;
+  versao: string | null;
+  responsavel: string | null;
+  situacao_kanboard: string | null;
+  origem: "manual" | "kanboard";
+  solicitado_por: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Campos editaveis; "" ou null limpa o campo. */
+export type SalvarSolicitacaoPayload = Partial<
+  Pick<SolicitacaoTeste, "modulo" | "nome" | "codigo_fabrica" | "tipo" | "prioridade" | "observacoes" | "codigo_tc" | "nome_tc" | "data_entrega" | "versao" | "responsavel">
+>;
+
+/** Busca "Pronto para TC" no Kanboard (uma por vez para todos). */
+export interface BuscaKanboard {
+  rodando: boolean;
+  /** So na resposta do POST: "em_andamento" = outra pessoa ja tinha disparado. */
+  status?: "iniciada" | "em_andamento";
+  solicitado_por?: string;
+  iniciado_em?: string;
+  terminado_em?: string;
+  novos?: number;
+  atualizados?: number;
+  erro?: string | null;
+}
+
+/** Campos lidos de um cartao do Kanboard ("Preencher pelo cartao"); nada e gravado. */
+export interface CartaoKanboard {
+  codigo_fabrica: string;
+  nome: string;
+  modulo: string | null;
+  tipo: TipoSolicitacao | null;
+  versao: string | null;
+  responsavel: string | null;
+  situacao_kanboard: string | null;
+  quadro: string | null;
+  /** Ja ha solicitacao com esse codigo da fabrica. */
+  ja_existe: boolean;
+}
+
 /** Caso de teste marcado como desativado no dashboard (so visual: nome riscado na lista). */
 export interface CasoDesativado {
   node_id: string;
@@ -272,6 +329,15 @@ export interface QaDataSource {
   createRunPreset(payload: SaveRunPresetPayload): Promise<RunPreset>;
   updateRunPreset(id: string, payload: SaveRunPresetPayload): Promise<RunPreset>;
   deleteRunPreset(id: string): Promise<void>;
+
+  // Solicitacoes de teste (aba de Casos de teste)
+  fetchSolicitacoes(entregues: boolean): Promise<SolicitacaoTeste[]>;
+  criarSolicitacao(payload: SalvarSolicitacaoPayload): Promise<SolicitacaoTeste>;
+  editarSolicitacao(id: string, payload: SalvarSolicitacaoPayload): Promise<SolicitacaoTeste>;
+  excluirSolicitacao(id: string): Promise<void>;
+  fetchBuscaKanboard(): Promise<BuscaKanboard>;
+  buscarNoKanboard(): Promise<BuscaKanboard>;
+  lerCartaoKanboard(codigo: string): Promise<CartaoKanboard>;
 
   // Tempo de cada caso (aba Performance)
   fetchHistoricoTempo(nodeId: string): Promise<HistoricoTempo>;

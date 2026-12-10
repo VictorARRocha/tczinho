@@ -1,9 +1,13 @@
 // Casos de teste (menu lateral): primeiro escolhe o modulo, depois a arvore do .mds daquele modulo.
 // E so a lista dos casos atuais: o que falhou fica nas abas da rodagem.
-import { Link, useParams } from "react-router-dom";
+// A aba "Solicitacoes de teste" (?tab=solicitacoes) junta o que os setores pedem para o TC testar.
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ChevronLeft, Lock } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
+import { SolicitacoesTeste } from "@/pages/SolicitacoesTeste";
 import { IconeModulo } from "@/components/IconeModulo";
 import { useModulos } from "@/hooks/use-permissao";
 import { gruposDeSistema } from "@/lib/permissoes";
@@ -17,12 +21,33 @@ export default function CasosDeTeste() {
 
 function EscolherModulo() {
   const { data: modulos = [], isLoading } = useModules();
+  const [params, setParams] = useSearchParams();
+  const aba = params.get("tab") === "solicitacoes" ? "solicitacoes" : "modulos";
   return (
-    <div className="mx-auto max-w-5xl p-4 sm:p-6 lg:p-10 animate-fade-in">
-      <div className="mb-6 sm:mb-8">
+    <div className={cn("mx-auto p-4 sm:p-6 lg:p-10 animate-fade-in", aba === "solicitacoes" ? "max-w-7xl" : "max-w-5xl")}>
+      <div className="mb-6">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Casos de teste</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Escolha o módulo para ver os casos cadastrados no projeto do TestComplete.</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {aba === "solicitacoes"
+            ? "O que os setores pediram para o TC testar. Sai da lista quando a data de entrega é preenchida."
+            : "Escolha o módulo para ver os casos cadastrados no projeto do TestComplete."}
+        </p>
       </div>
+      <Tabs value={aba} onValueChange={(v) => setParams(v === "modulos" ? {} : { tab: v })}>
+        <TabsList className="mb-6 bg-card border border-border max-sm:w-full max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1">
+          <TabsTrigger value="modulos">Módulos</TabsTrigger>
+          <TabsTrigger value="solicitacoes">Solicitações de teste</TabsTrigger>
+        </TabsList>
+        <TabsContent value="solicitacoes"><SolicitacoesTeste /></TabsContent>
+        <TabsContent value="modulos"><GradeModulos modulos={modulos} isLoading={isLoading} /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function GradeModulos({ modulos, isLoading }: { modulos: { id: string; slug: string; nome: string }[]; isLoading: boolean }) {
+  return (
+    <>
       {isLoading ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {[...Array(4)].map((_, i) => <Skeleton key={i} className="aspect-square rounded-lg" />)}
@@ -53,7 +78,7 @@ function EscolherModulo() {
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
