@@ -14,7 +14,7 @@ const sol = (id: string, nome: string, extra: Partial<SolicitacaoTeste> = {}): S
   nome_tc: null, data_entrega: null, versao: "1.26.12.0", responsavel: "Gilberto", situacao_kanboard: null, origem: "manual",
   solicitado_por: "ana", created_at: "2026-12-01T17:21:00Z", updated_at: "2026-12-01T17:21:00Z", ...extra,
 });
-const ABERTA = sol("s1", "Reclamatória trabalhista", { codigo_fabrica: "185438" });
+const ABERTA = sol("s1", "Reclamatória trabalhista", { codigo_fabrica: "185438", codigo_tc: "255007", nome_tc: "Teste da reclamatória" });
 const ENTREGUE = sol("s2", "Competência nos protocolos", { data_entrega: "2026-12-02" });
 
 const caso: TestcaseHierarchyNode = {
@@ -44,10 +44,10 @@ vi.mock("@/services/data", async (importOriginal) => ({
 import { queryClient } from "@/lib/queryClient";
 import CasosDeTeste from "@/pages/CasosDeTeste";
 
-function renderAba() {
+function renderAba(url = "/casos-de-teste?tab=solicitacoes&setor=folha") {
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/casos-de-teste?tab=solicitacoes"]}>
+      <MemoryRouter initialEntries={[url]}>
         <Routes><Route path="/casos-de-teste" element={<CasosDeTeste />} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -63,10 +63,38 @@ beforeEach(() => {
 });
 
 describe("Solicitações de teste", () => {
+  it("começa pela escolha do setor, só com os módulos da pessoa, e mostra só as do setor escolhido", async () => {
+    api.fetchSolicitacoes.mockImplementation(async () => [ABERTA, sol("s3", "DRE comparativa", { modulo: "contabil" })]);
+    renderAba("/casos-de-teste?tab=solicitacoes");
+    expect(await screen.findByRole("button", { name: /Folha\s*1 aguardando entrega/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Contábil\s*1 aguardando entrega/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Fiscal/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Reclamatória trabalhista")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Contábil/ }));
+    expect(await screen.findByText("DRE comparativa")).toBeInTheDocument();
+    expect(screen.queryByText("Reclamatória trabalhista")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Setores" }));
+    expect(await screen.findByRole("button", { name: /Folha/ })).toBeInTheDocument();
+  });
+
+  it("com um módulo só vai direto para o setor, sem botão de voltar", async () => {
+    auth.profile = { username: "leo", permissions: ["solicitar_testes"], modules: ["folha"] };
+    renderAba("/casos-de-teste?tab=solicitacoes");
+    expect(await screen.findByText("Reclamatória trabalhista")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Folha" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Setores" })).not.toBeInTheDocument();
+  });
+
   it("lista as que aguardam entrega e mostra as entregues só no filtro", async () => {
     renderAba();
     expect(await screen.findByText("Reclamatória trabalhista")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "#185438" })).toHaveAttribute("href", "https://kanboard.sci.com.br/sprint/0/solicitacao/185438");
+    // Os nomes levam ao cartao da fabrica e ao do TC; sem codigos soltos embaixo do nome e sem Modulo/Responsavel.
+    expect(screen.getByRole("link", { name: "Reclamatória trabalhista" })).toHaveAttribute("href", "https://kanboard.sci.com.br/sprint/0/solicitacao/185438");
+    expect(screen.getByRole("link", { name: "Teste da reclamatória" })).toHaveAttribute("href", "https://kanboard.sci.com.br/sprint/0/solicitacao/255007");
+    expect(screen.queryByText("#185438")).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Responsável" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Módulo" })).not.toBeInTheDocument();
     expect(screen.queryByText("Competência nos protocolos")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("checkbox"));
@@ -77,14 +105,16 @@ describe("Solicitações de teste", () => {
   it("sem a permissão não oferece criar e abre só para leitura", async () => {
     auth.profile = { username: "leo", permissions: [], modules: ["folha"] };
     renderAba();
-    fireEvent.click(await screen.findByRole("button", { name: "Reclamatória trabalhista" }));
+    fireEvent.click(await screen.findByRole("row", { name: "Abrir a solicitação Reclamatória trabalhista" }));
     const dialogo = await screen.findByRole("dialog");
     expect(within(dialogo).getByLabelText("Nome da solicitação *")).toBeDisabled();
+    expect(within(dialogo).queryByLabelText("Módulo")).not.toBeInTheDocument();
+    expect(within(dialogo).queryByLabelText("Responsável")).not.toBeInTheDocument();
     expect(within(dialogo).queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Nova solicitação/ })).not.toBeInTheDocument();
   });
 
-  it("cria no primeiro módulo da pessoa", async () => {
+  it("cria no setor aberto", async () => {
     renderAba();
     fireEvent.click(await screen.findByRole("button", { name: /Nova solicitação/ }));
     const dialogo = await screen.findByRole("dialog");
@@ -110,13 +140,14 @@ describe("Solicitações de teste", () => {
     await waitFor(() => expect(within(dialogo).getByLabelText("Nome da solicitação *")).toHaveValue("Competência nos protocolos"));
     expect(api.lerCartaoKanboard).toHaveBeenCalledWith("#255604");
     expect(within(dialogo).getByLabelText("Versão")).toHaveValue("1.26.12.0");
-    expect(toast.success).toHaveBeenCalledWith("Dados do cartão #255604 preenchidos.");
+    // Cartao de outro setor: so avisa, a solicitacao fica no setor aberto (o dialogo nao tem mais o campo Modulo).
+    expect(toast.warning).toHaveBeenCalledWith("O cartão é do Contábil; a solicitação fica em Folha. Se for de outro setor, peça por lá.");
 
     fireEvent.click(within(dialogo).getByRole("button", { name: /Preencher/ }));
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("Já existe uma solicitação com o cartão #255604."));
     fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(api.criarSolicitacao).toHaveBeenCalled());
-    expect(api.criarSolicitacao.mock.calls[0][0]).toMatchObject({ modulo: "contabil", codigo_fabrica: "255604", tipo: "erro_versao", responsavel: "Gilberto" });
+    expect(api.criarSolicitacao.mock.calls[0][0]).toMatchObject({ modulo: "folha", codigo_fabrica: "255604", tipo: "erro_versao" });
   });
 
   it("busca no Kanboard e avisa quando não há nada novo", async () => {
@@ -134,12 +165,12 @@ describe("Solicitações de teste", () => {
     renderAba();
     fireEvent.click(await screen.findByRole("button", { name: /Buscar "Pronto para TC"/ }));
     await waitFor(() => expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("já foi solicitada por bia")));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("2 novas solicitações adicionadas."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("2 novas solicitações adicionadas (somando todos os setores)."));
   });
 
   it("mostra os casos que já citam o código da solicitação", async () => {
     renderAba();
-    fireEvent.click(await screen.findByRole("button", { name: "Reclamatória trabalhista" }));
+    fireEvent.click(await screen.findByRole("row", { name: "Abrir a solicitação Reclamatória trabalhista" }));
     const dialogo = await screen.findByRole("dialog");
     expect(await within(dialogo).findByRole("link", { name: /\[1\.4\.2\] Reclamatória S-2500/ })).toHaveAttribute("href", "/casos-de-teste/folha");
   });

@@ -2,9 +2,9 @@
 // Cada um ve so as dos seus modulos; criar/editar exige a permissao "solicitar_testes" (a API confere de novo).
 // A solicitacao sai da lista quando a data de entrega e preenchida ("Mostrar entregues" traz de volta).
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ExternalLink, Plus, RefreshCw, Search } from "lucide-react";
+import { ChevronLeft, ExternalLink, Lock, Plus, RefreshCw, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,12 +17,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmarAcao } from "@/components/ConfirmarAcao";
+import { IconeModulo } from "@/components/IconeModulo";
 import { useAuth } from "@/contexts/AuthContext";
 import { useModulos, usePermissao } from "@/hooks/use-permissao";
 import { mensagemDaApi } from "@/lib/apiErro";
 import { codigosDoCaso, linkKanboard } from "@/lib/codigosCaso";
 import { formatDateTime } from "@/lib/format";
-import { MODULOS_ACESSO, nomeModulo } from "@/lib/permissoes";
+import { MODULOS_ACESSO, gruposDeSistema, nomeModulo } from "@/lib/permissoes";
 import { TOM_STATUS } from "@/lib/statusPedido";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/lib/queryClient";
@@ -62,7 +63,7 @@ function BotaoKanboard() {
     setAcompanhando(false);
     void invalidateSolicitacoes();
     if (data.erro) toast.error(`Não foi possível buscar no Kanboard: ${data.erro}`);
-    else if (data.novos) toast.success(data.novos === 1 ? "1 nova solicitação adicionada." : `${data.novos} novas solicitações adicionadas.`);
+    else if (data.novos) toast.success(data.novos === 1 ? "1 nova solicitação adicionada (somando todos os setores)." : `${data.novos} novas solicitações adicionadas (somando todos os setores).`);
     else toast.success("A lista já está atualizada.");
   }, [acompanhando, data]);
 
@@ -93,36 +94,115 @@ function BotaoKanboard() {
   );
 }
 
+/** Nome com link para o cartao no Kanboard; sem codigo, so o texto. O clique no link nao abre a solicitacao. */
+function LinkCartao({ codigo, texto }: { codigo: string | null; texto: string }) {
+  if (!codigo) return <>{texto}</>;
+  return (
+    <a href={linkKanboard(codigo)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+      title={`Abrir o cartão #${codigo} no Kanboard`} className="text-primary underline-offset-2 hover:underline">{texto}</a>
+  );
+}
+
 function Selo({ lista, id }: { lista: { id: string; label: string; selo: string }[]; id: string | null }) {
   const item = lista.find((t) => t.id === id);
   return item ? <Badge variant="outline" className={cn("whitespace-nowrap font-medium", item.selo)}>{item.label}</Badge> : null;
 }
 
+/** Cada modulo e um setor: primeiro escolhe o setor (?setor=), depois so as solicitacoes dele. Quem tem um modulo so vai direto. */
 export function SolicitacoesTeste() {
-  const podeSolicitar = usePermissao("solicitar_testes");
   const modulos = useModulos();
+  const [params, setParams] = useSearchParams();
+  const meusModulos = MODULOS_ACESSO.filter((m) => modulos.pode(m.slug));
+  const setor = params.get("setor") ?? (meusModulos.length === 1 ? meusModulos[0].slug : null);
+  const escolher = (slug: string | null) => setParams(slug ? { tab: "solicitacoes", setor: slug } : { tab: "solicitacoes" });
+
+  if (meusModulos.length === 0) {
+    return <Card className="p-10 text-center text-sm text-muted-foreground">Você não tem acesso a nenhum módulo. Peça a um administrador.</Card>;
+  }
+  if (!setor) return <EscolherSetor modulos={meusModulos} onEscolher={escolher} />;
+  if (!modulos.pode(setor)) {
+    return (
+      <Card className="flex flex-col items-center gap-3 p-10 text-center text-sm text-muted-foreground">
+        <Lock className="h-6 w-6" aria-hidden />
+        <p>Você não tem acesso ao módulo {nomeModulo(setor)}. Peça a um administrador.</p>
+        <Button variant="outline" size="sm" onClick={() => escolher(null)}>Escolher outro setor</Button>
+      </Card>
+    );
+  }
+  return (
+    <SolicitacoesDoSetor key={setor} setor={setor}
+      onTrocar={meusModulos.length > 1 ? () => escolher(null) : undefined} />
+  );
+}
+
+function EscolherSetor({ modulos, onEscolher }: { modulos: { slug: string; nome: string }[]; onEscolher: (slug: string) => void }) {
+  const { data = [], isLoading } = useSolicitacoes(false);
+  const abertas = (slug: string) => data.filter((s) => s.modulo === slug).length;
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-muted-foreground">Escolha o setor para ver e pedir os testes dele.</p>
+      {gruposDeSistema(modulos).map((grupo) => (
+        <section key={grupo.titulo} aria-labelledby={`setor-${grupo.titulo}`}>
+          <h2 id={`setor-${grupo.titulo}`} className="mb-3 text-sm font-semibold text-muted-foreground">{grupo.titulo}</h2>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {grupo.modulos.map((m) => {
+              const n = abertas(m.slug);
+              return (
+                <li key={m.slug}>
+                  <button type="button" onClick={() => onEscolher(m.slug)}
+                    className="group flex w-full items-center gap-4 rounded-lg border border-border bg-card p-4 text-left transition-[border-color,transform] duration-150 ease-out-strong hover:border-primary/60 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-transform duration-200 ease-out-strong group-hover:scale-105" aria-hidden>
+                      <IconeModulo slug={m.slug} className="h-7 w-7" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{m.nome}</span>
+                      <span className="block text-sm text-muted-foreground tabular-nums">
+                        {isLoading ? "…" : n === 0 ? "Nada aguardando entrega" : n === 1 ? "1 aguardando entrega" : `${n} aguardando entrega`}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function SolicitacoesDoSetor({ setor, onTrocar }: {
+  setor: string;
+  onTrocar?: () => void;
+}) {
+  const podeSolicitar = usePermissao("solicitar_testes");
   const [entregues, setEntregues] = useState(false);
-  const [filtroModulo, setFiltroModulo] = useState(TODOS);
   const [filtroPrioridade, setFiltroPrioridade] = useState(TODOS);
   const [aberta, setAberta] = useState<SolicitacaoTeste | "nova" | null>(null);
   const { data = [], isLoading, isError, error } = useSolicitacoes(entregues);
 
-  const meusModulos = MODULOS_ACESSO.filter((m) => modulos.pode(m.slug));
-  const linhas = data.filter((s) =>
-    (filtroModulo === TODOS || s.modulo === filtroModulo) && (filtroPrioridade === TODOS || s.prioridade === filtroPrioridade));
-  const filtrando = filtroModulo !== TODOS || filtroPrioridade !== TODOS;
-  const limparFiltros = () => { setFiltroModulo(TODOS); setFiltroPrioridade(TODOS); };
+  const linhas = data.filter((s) => s.modulo === setor && (filtroPrioridade === TODOS || s.prioridade === filtroPrioridade));
+  const filtrando = filtroPrioridade !== TODOS;
+  const limparFiltros = () => setFiltroPrioridade(TODOS);
 
   return (
     <div className="space-y-4">
+      <div>
+        {onTrocar && (
+          <button type="button" onClick={onTrocar}
+            className="mb-2 inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:text-foreground md:min-h-0 md:py-1">
+            <ChevronLeft className="h-4 w-4" aria-hidden /> Setores
+          </button>
+        )}
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary" aria-hidden>
+            <IconeModulo slug={setor} className="h-6 w-6" />
+          </span>
+          <h2 className="text-xl font-bold tracking-tight">{nomeModulo(setor)}</h2>
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={filtroModulo} onValueChange={setFiltroModulo}>
-          <SelectTrigger className="h-11 w-full text-sm sm:w-[170px] md:h-9" aria-label="Filtrar por módulo"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value={TODOS}>Todos os módulos</SelectItem>
-            {meusModulos.map((m) => <SelectItem key={m.slug} value={m.slug}>{m.nome}</SelectItem>)}
-          </SelectContent>
-        </Select>
         <Select value={filtroPrioridade} onValueChange={setFiltroPrioridade}>
           <SelectTrigger className="h-11 w-full text-sm sm:w-[190px] md:h-9" aria-label="Filtrar por prioridade"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -133,7 +213,7 @@ export function SolicitacoesTeste() {
         <label className="flex min-h-11 items-center gap-2 text-sm md:min-h-0">
           <Checkbox checked={entregues} onCheckedChange={(v) => setEntregues(v === true)} /> Mostrar entregues
         </label>
-        {podeSolicitar && meusModulos.length > 0 && (
+        {podeSolicitar && (
           <div className="flex flex-wrap gap-2 sm:ml-auto">
             <BotaoKanboard />
             <Button onClick={() => setAberta("nova")}><Plus className="mr-1 h-4 w-4" aria-hidden /> Nova solicitação</Button>
@@ -173,35 +253,24 @@ export function SolicitacoesTeste() {
               <TableHeader>
                 <TableRow className="[&>th]:whitespace-nowrap">
                   <TableHead className="min-w-[240px]">Solicitação</TableHead>
-                  <TableHead>Módulo</TableHead>
                   <TableHead>Tipo</TableHead>
                   <TableHead>Prioridade</TableHead>
                   <TableHead>Versão</TableHead>
-                  <TableHead>Responsável</TableHead>
+                  <TableHead className="min-w-[200px]">Solicitação do TC</TableHead>
                   <TableHead>Enviada em</TableHead>
                   {entregues && <TableHead>Entrega</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {linhas.map((s) => (
-                  <TableRow key={s.id} className="cursor-pointer" onClick={() => setAberta(s)}>
-                    <TableCell>
-                      <button type="button" className="text-left font-medium underline-offset-2 hover:underline" onClick={() => setAberta(s)}>{s.nome}</button>
-                      {(s.codigo_fabrica || s.codigo_tc) && (
-                        <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                          {s.codigo_fabrica && (
-                            <a href={linkKanboard(s.codigo_fabrica)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-                              title="Abrir o cartão no Kanboard" className="text-primary underline-offset-2 hover:underline">#{s.codigo_fabrica}</a>
-                          )}
-                          {s.codigo_tc && <span>TC #{s.codigo_tc}</span>}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">{nomeModulo(s.modulo)}</TableCell>
+                  <TableRow key={s.id} tabIndex={0} aria-label={`Abrir a solicitação ${s.nome}`}
+                    className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    onClick={() => setAberta(s)} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) setAberta(s); }}>
+                    <TableCell className="font-medium"><LinkCartao codigo={s.codigo_fabrica} texto={s.nome} /></TableCell>
                     <TableCell><Selo lista={TIPOS} id={s.tipo} /></TableCell>
                     <TableCell><Selo lista={PRIORIDADES} id={s.prioridade} /></TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums">{s.versao}</TableCell>
-                    <TableCell className="whitespace-nowrap">{s.responsavel}</TableCell>
+                    <TableCell><LinkCartao codigo={s.codigo_tc} texto={s.nome_tc || (s.codigo_tc ? `#${s.codigo_tc}` : "")} /></TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums" title={formatDateTime(s.created_at)}>{formatDateTime(s.created_at).slice(0, 10)}</TableCell>
                     {entregues && <TableCell className="whitespace-nowrap tabular-nums">{dataCurta(s.data_entrega)}</TableCell>}
                   </TableRow>
@@ -216,7 +285,7 @@ export function SolicitacoesTeste() {
         <EditarSolicitacao
           key={aberta === "nova" ? "nova" : aberta.id}
           atual={aberta === "nova" ? null : aberta}
-          modulos={meusModulos}
+          setor={setor}
           onFechar={() => setAberta(null)}
         />
       )}
@@ -240,15 +309,15 @@ const vazio = (s: SolicitacaoTeste | null, modulo: string): Form => ({
   responsavel: s?.responsavel || "",
 });
 
-function EditarSolicitacao({ atual, modulos, onFechar }: {
+function EditarSolicitacao({ atual, setor, onFechar }: {
   atual: SolicitacaoTeste | null;
-  modulos: { slug: string; nome: string }[];
+  setor: string;
   onFechar: () => void;
 }) {
   const { profile, isAdmin } = useAuth();
   const podeSolicitar = usePermissao("solicitar_testes");
   const pode = useModulos().pode;
-  const [form, setForm] = useState<Form>(() => vazio(atual, modulos[0]?.slug || ""));
+  const [form, setForm] = useState<Form>(() => vazio(atual, setor));
   const [salvando, setSalvando] = useState(false);
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const [lendoCartao, setLendoCartao] = useState(false);
@@ -282,20 +351,11 @@ function EditarSolicitacao({ atual, modulos, onFechar }: {
     setLendoCartao(true);
     try {
       const c = await lerCartaoKanboard(form.codigo_fabrica);
-      const moduloMeu = !!c.modulo && modulos.some((m) => m.slug === c.modulo);
-      setForm((f) => ({
-        ...f,
-        codigo_fabrica: c.codigo_fabrica,
-        nome: c.nome,
-        tipo: c.tipo || f.tipo,
-        versao: c.versao || f.versao,
-        responsavel: c.responsavel || f.responsavel,
-        modulo: moduloMeu && c.modulo ? c.modulo : f.modulo,
-      }));
+      setForm((f) => ({ ...f, codigo_fabrica: c.codigo_fabrica, nome: c.nome, tipo: c.tipo || f.tipo, versao: c.versao || f.versao }));
       if (c.ja_existe) toast.warning(`Já existe uma solicitação com o cartão #${c.codigo_fabrica}.`);
-      else if (c.modulo && !moduloMeu) toast.warning(`O cartão é do módulo ${nomeModulo(c.modulo)}, que não está entre os seus. Confira o módulo.`);
-      else if (!c.modulo) toast.info(`Dados do cartão #${c.codigo_fabrica} preenchidos. O quadro "${c.quadro || "?"}" não é de um módulo do AgenteTC: escolha o módulo.`);
-      else toast.success(`Dados do cartão #${c.codigo_fabrica} preenchidos.`);
+      else if (c.modulo && c.modulo !== form.modulo) {
+        toast.warning(`O cartão é do ${nomeModulo(c.modulo)}; a solicitação fica em ${nomeModulo(form.modulo)}. Se for de outro setor, peça por lá.`);
+      } else toast.success(`Dados do cartão #${c.codigo_fabrica} preenchidos.`);
     } catch (e) {
       toast.error(mensagemDaApi(e));
     } finally {
@@ -341,12 +401,12 @@ function EditarSolicitacao({ atual, modulos, onFechar }: {
           </DialogHeader>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            {atual || !editavel ? campo("codigo_fabrica", "Código da solicitação da fábrica", { placeholder: "ex.: 225396" }) : (
-              <div className="space-y-1.5">
+            {atual || !editavel ? <div className="sm:col-span-2">{campo("codigo_fabrica", "Código da solicitação da fábrica")}</div> : (
+              <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="sol-codigo_fabrica">Código da solicitação da fábrica</Label>
                 <div className="flex gap-2">
                   <Input id="sol-codigo_fabrica" placeholder="Nº ou link do cartão" value={form.codigo_fabrica} disabled={salvando || lendoCartao}
-                    aria-describedby="sol-codigo-ajuda" autoFocus
+                    autoFocus
                     onChange={(e) => set("codigo_fabrica")(e.target.value)}
                     onKeyDown={(e) => { if (e.key === "Enter" && form.codigo_fabrica.trim()) { e.preventDefault(); void preencherPeloCartao(); } }} />
                   <Button type="button" variant="outline" className="shrink-0" disabled={!form.codigo_fabrica.trim() || salvando || lendoCartao}
@@ -355,20 +415,10 @@ function EditarSolicitacao({ atual, modulos, onFechar }: {
                     {lendoCartao ? "Lendo…" : "Preencher"}
                   </Button>
                 </div>
-                <p id="sol-codigo-ajuda" className="text-xs text-muted-foreground">Preenche nome, módulo, tipo, versão e responsável. Não altera o cartão.</p>
               </div>
             )}
-            <div className="space-y-1.5">
-              <Label htmlFor="sol-modulo">Módulo</Label>
-              <Select value={form.modulo} onValueChange={set("modulo")} disabled={!editavel || salvando}>
-                <SelectTrigger id="sol-modulo"><SelectValue placeholder="Escolha o módulo" /></SelectTrigger>
-                <SelectContent>
-                  {(atual && !modulos.some((m) => m.slug === atual.modulo) ? [{ slug: atual.modulo, nome: nomeModulo(atual.modulo) }, ...modulos] : modulos)
-                    .map((m) => <SelectItem key={m.slug} value={m.slug}>{m.nome}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
             <div className="sm:col-span-2">{campo("nome", "Nome da solicitação *")}</div>
+            <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="sol-tipo">Tipo</Label>
               <Select value={form.tipo} onValueChange={set("tipo")} disabled={!editavel || salvando}>
@@ -386,8 +436,8 @@ function EditarSolicitacao({ atual, modulos, onFechar }: {
                 <SelectContent>{PRIORIDADES.map((p) => <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            {campo("versao", "Versão", { placeholder: "ex.: 1.26.12.0" })}
-            {campo("responsavel", "Responsável", { placeholder: "Quem desenvolveu" })}
+            {campo("versao", "Versão")}
+            </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="sol-observacoes">Observações e anexos (links)</Label>
               <Textarea id="sol-observacoes" rows={4} value={form.observacoes} disabled={!editavel || salvando}
@@ -399,7 +449,7 @@ function EditarSolicitacao({ atual, modulos, onFechar }: {
           <section className="space-y-3 border-t border-border pt-4" aria-labelledby="sol-tc-titulo">
             <div>
               <h3 id="sol-tc-titulo" className="text-sm font-semibold">Andamento no TC</h3>
-              <p className="text-xs text-muted-foreground">Preenchido pelo TC. Com a data de entrega, a solicitação sai da lista.</p>
+              <p className="text-xs text-muted-foreground">Preenchido pelo TC</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {campo("codigo_tc", "Código da solicitação do TC")}
