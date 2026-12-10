@@ -10,11 +10,11 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(
 vi.mock("sonner", () => ({ toast }));
 
 const sol = (id: string, nome: string, extra: Partial<SolicitacaoTeste> = {}): SolicitacaoTeste => ({
-  id, nome, modulo: "folha", codigo_fabrica: null, tipo: "incremental", prioridade: "media", observacoes: null, codigo_tc: null,
-  nome_tc: null, data_entrega: null, versao: "1.26.12.0", responsavel: "Gilberto", situacao_kanboard: null, origem: "manual",
+  id, nome, modulo: "folha", codigo_fabrica: null, tipo: "incremental", prioridade: "media", observacoes: null, casos_tc: [],
+  data_entrega: null, versao: "1.26.12.0", responsavel: "Gilberto", situacao_kanboard: null, origem: "manual",
   solicitado_por: "ana", created_at: "2026-12-01T17:21:00Z", updated_at: "2026-12-01T17:21:00Z", ...extra,
 });
-const ABERTA = sol("s1", "Reclamatória trabalhista", { codigo_fabrica: "185438", codigo_tc: "255007", nome_tc: "Teste da reclamatória" });
+const ABERTA = sol("s1", "Reclamatória trabalhista", { codigo_fabrica: "185438", casos_tc: [{ codigo: "255007", nome: "Teste da reclamatória" }, { codigo: "255008", nome: null }] });
 const ENTREGUE = sol("s2", "Competência nos protocolos", { data_entrega: "2026-12-02" });
 
 const caso: TestcaseHierarchyNode = {
@@ -26,6 +26,7 @@ const caso: TestcaseHierarchyNode = {
 const api = vi.hoisted(() => ({
   fetchSolicitacoes: vi.fn<(entregues: boolean) => Promise<SolicitacaoTeste[]>>(),
   criarSolicitacao: vi.fn<(payload: SalvarSolicitacaoPayload) => Promise<unknown>>(async () => ({})),
+  editarSolicitacao: vi.fn<(id: string, payload: SalvarSolicitacaoPayload) => Promise<unknown>>(async () => ({})),
   buscarNoKanboard: vi.fn<() => Promise<BuscaKanboard>>(),
   fetchBuscaKanboard: vi.fn<() => Promise<BuscaKanboard>>(),
   lerCartaoKanboard: vi.fn<(codigo: string) => Promise<CartaoKanboard>>(),
@@ -35,6 +36,7 @@ vi.mock("@/services/data", async (importOriginal) => ({
   fetchModules: async () => [],
   fetchSolicitacoes: api.fetchSolicitacoes,
   criarSolicitacao: api.criarSolicitacao,
+  editarSolicitacao: api.editarSolicitacao,
   buscarNoKanboard: api.buscarNoKanboard,
   fetchBuscaKanboard: api.fetchBuscaKanboard,
   lerCartaoKanboard: api.lerCartaoKanboard,
@@ -58,6 +60,7 @@ beforeEach(() => {
   queryClient.clear();
   api.fetchSolicitacoes.mockImplementation(async (entregues: boolean) => (entregues ? [ABERTA, ENTREGUE] : [ABERTA]));
   api.criarSolicitacao.mockClear();
+  api.editarSolicitacao.mockClear();
   Object.values(toast).forEach((f) => f.mockClear());
   auth.profile = { username: "ana", permissions: ["solicitar_testes"], modules: ["contabil", "folha"] };
 });
@@ -92,6 +95,7 @@ describe("Solicitações de teste", () => {
     // Os nomes levam ao cartao da fabrica e ao do TC; sem codigos soltos embaixo do nome e sem Modulo/Responsavel.
     expect(screen.getByRole("link", { name: "Reclamatória trabalhista" })).toHaveAttribute("href", "https://kanboard.sci.com.br/sprint/0/solicitacao/185438");
     expect(screen.getByRole("link", { name: "Teste da reclamatória" })).toHaveAttribute("href", "https://kanboard.sci.com.br/sprint/0/solicitacao/255007");
+    expect(screen.getByRole("link", { name: "#255008" })).toHaveAttribute("href", "https://kanboard.sci.com.br/sprint/0/solicitacao/255008");
     expect(screen.queryByText("#185438")).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Responsável" })).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Módulo" })).not.toBeInTheDocument();
@@ -121,7 +125,44 @@ describe("Solicitações de teste", () => {
     fireEvent.change(within(dialogo).getByLabelText("Nome da solicitação *"), { target: { value: "Plano de tarefas" } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(api.criarSolicitacao).toHaveBeenCalled());
-    expect(api.criarSolicitacao.mock.calls[0][0]).toMatchObject({ modulo: "folha", nome: "Plano de tarefas", tipo: null, prioridade: "media" });
+    expect(api.criarSolicitacao.mock.calls[0][0]).toMatchObject({ modulo: "folha", nome: "Plano de tarefas", tipo: null, prioridade: "media", casos_tc: [] });
+  });
+
+  it("data de entrega no calendário: aceita dia passado, sem horário, e pode ser limpa", async () => {
+    renderAba();
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(await screen.findByRole("row", { name: "Abrir a solicitação Competência nos protocolos" }));
+    const dialogo = await screen.findByRole("dialog");
+    const campo = within(dialogo).getByRole("button", { name: "Data de entrega" });
+    expect(campo).toHaveTextContent("02/12/2026");
+    expect(campo).not.toHaveTextContent("às");
+    fireEvent.click(campo);
+    const dias = await screen.findByRole("group", { name: "Dias do mês" });
+    const dia1 = within(dias).getByRole("button", { name: /, 1 de dezembro de 2026/ });
+    expect(dia1).toBeEnabled(); // retroativa
+    expect(screen.queryByRole("combobox", { name: "Hora" })).not.toBeInTheDocument();
+    fireEvent.click(dia1);
+    expect(campo).toHaveTextContent("01/12/2026");
+    fireEvent.click(campo);
+    fireEvent.click(await screen.findByRole("button", { name: "Limpar" }));
+    expect(campo).toHaveTextContent("Escolha a data");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(api.editarSolicitacao).toHaveBeenCalled());
+    expect(api.editarSolicitacao.mock.calls[0][1].data_entrega).toBe("");
+  });
+
+  it("um cartão pode ter vários casos do TC", async () => {
+    renderAba();
+    fireEvent.click(await screen.findByRole("row", { name: "Abrir a solicitação Reclamatória trabalhista" }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).getByLabelText("Nome da solicitação do TC 1")).toHaveValue("Teste da reclamatória");
+    expect(within(dialogo).getByLabelText("Código da solicitação do TC 2")).toHaveValue("255008");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Adicionar caso do TC" }));
+    fireEvent.change(within(dialogo).getByLabelText("Código da solicitação do TC 3"), { target: { value: "255009" } });
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Tirar o caso do TC 1" }));
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(api.editarSolicitacao).toHaveBeenCalled());
+    expect(api.editarSolicitacao.mock.calls[0][1].casos_tc).toEqual([{ codigo: "255008", nome: "" }, { codigo: "255009", nome: "" }]);
   });
 
   it("preenche a nova solicitação pelo número do cartão", async () => {

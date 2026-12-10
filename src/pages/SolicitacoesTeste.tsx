@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ChevronLeft, ExternalLink, Lock, Plus, RefreshCw, Search } from "lucide-react";
+import { ChevronLeft, ExternalLink, Lock, Plus, RefreshCw, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmarAcao } from "@/components/ConfirmarAcao";
+import { SeletorDataHora } from "@/components/SeletorDataHora";
 import { IconeModulo } from "@/components/IconeModulo";
 import { useAuth } from "@/contexts/AuthContext";
 import { useModulos, usePermissao } from "@/hooks/use-permissao";
@@ -270,7 +271,11 @@ function SolicitacoesDoSetor({ setor, onTrocar }: {
                     <TableCell><Selo lista={TIPOS} id={s.tipo} /></TableCell>
                     <TableCell><Selo lista={PRIORIDADES} id={s.prioridade} /></TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums">{s.versao}</TableCell>
-                    <TableCell><LinkCartao codigo={s.codigo_tc} texto={s.nome_tc || (s.codigo_tc ? `#${s.codigo_tc}` : "")} /></TableCell>
+                    <TableCell className="space-y-1">
+                      {s.casos_tc.map((c, i) => (
+                        <div key={i}><LinkCartao codigo={c.codigo} texto={c.nome || (c.codigo ? `#${c.codigo}` : "")} /></div>
+                      ))}
+                    </TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums" title={formatDateTime(s.created_at)}>{formatDateTime(s.created_at).slice(0, 10)}</TableCell>
                     {entregues && <TableCell className="whitespace-nowrap tabular-nums">{dataCurta(s.data_entrega)}</TableCell>}
                   </TableRow>
@@ -293,7 +298,9 @@ function SolicitacoesDoSetor({ setor, onTrocar }: {
   );
 }
 
-type Form = Required<{ [K in keyof SalvarSolicitacaoPayload]: string }>;
+type CampoTexto = Exclude<keyof SalvarSolicitacaoPayload, "casos_tc">;
+type Form = Required<{ [K in CampoTexto]: string }> & { casos_tc: { codigo: string; nome: string }[] };
+const CASO_VAZIO = { codigo: "", nome: "" };
 
 const vazio = (s: SolicitacaoTeste | null, modulo: string): Form => ({
   modulo: s?.modulo || modulo,
@@ -302,8 +309,7 @@ const vazio = (s: SolicitacaoTeste | null, modulo: string): Form => ({
   tipo: s?.tipo || SEM_TIPO,
   prioridade: s?.prioridade || "media",
   observacoes: s?.observacoes || "",
-  codigo_tc: s?.codigo_tc || "",
-  nome_tc: s?.nome_tc || "",
+  casos_tc: s?.casos_tc.length ? s.casos_tc.map((c) => ({ codigo: c.codigo || "", nome: c.nome || "" })) : [CASO_VAZIO],
   data_entrega: s?.data_entrega || "",
   versao: s?.versao || "",
   responsavel: s?.responsavel || "",
@@ -323,7 +329,11 @@ function EditarSolicitacao({ atual, setor, onFechar }: {
   const [lendoCartao, setLendoCartao] = useState(false);
   const editavel = podeSolicitar && (!atual || pode(atual.modulo));
   const podeExcluir = !!atual && editavel && (isAdmin || atual.solicitado_por === profile?.username);
-  const set = (campo: keyof Form) => (valor: string) => setForm((f) => ({ ...f, [campo]: valor }));
+  const set = (campo: CampoTexto) => (valor: string) => setForm((f) => ({ ...f, [campo]: valor }));
+  const setCaso = (i: number, campo: "codigo" | "nome", valor: string) =>
+    setForm((f) => ({ ...f, casos_tc: f.casos_tc.map((c, j) => (j === i ? { ...c, [campo]: valor } : c)) }));
+  const tirarCaso = (i: number) =>
+    setForm((f) => ({ ...f, casos_tc: f.casos_tc.length > 1 ? f.casos_tc.filter((_, j) => j !== i) : [CASO_VAZIO] }));
 
   async function salvar() {
     if (!form.nome.trim()) {
@@ -333,7 +343,7 @@ function EditarSolicitacao({ atual, setor, onFechar }: {
     setSalvando(true);
     try {
       const payload: SalvarSolicitacaoPayload = { ...form, tipo: form.tipo === SEM_TIPO ? null : (form.tipo as TipoSolicitacao),
-        prioridade: form.prioridade as PrioridadeSolicitacao };
+        prioridade: form.prioridade as PrioridadeSolicitacao, casos_tc: form.casos_tc.filter((c) => c.codigo.trim() || c.nome.trim()) };
       if (atual) await editarSolicitacao(atual.id, payload);
       else await criarSolicitacao(payload);
       await invalidateSolicitacoes();
@@ -377,10 +387,10 @@ function EditarSolicitacao({ atual, setor, onFechar }: {
     }
   }
 
-  const campo = (id: keyof Form, label: string, extra?: { type?: string; placeholder?: string }) => (
+  const campo = (id: CampoTexto, label: string, extra?: { placeholder?: string }) => (
     <div className="space-y-1.5">
       <Label htmlFor={`sol-${id}`}>{label}</Label>
-      <Input id={`sol-${id}`} type={extra?.type} placeholder={extra?.placeholder} value={form[id]} disabled={!editavel || salvando}
+      <Input id={`sol-${id}`} placeholder={extra?.placeholder} value={form[id]} disabled={!editavel || salvando}
         onChange={(e) => set(id)(e.target.value)} />
     </div>
   );
@@ -451,14 +461,37 @@ function EditarSolicitacao({ atual, setor, onFechar }: {
               <h3 id="sol-tc-titulo" className="text-sm font-semibold">Andamento no TC</h3>
               <p className="text-xs text-muted-foreground">Preenchido pelo TC</p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {campo("codigo_tc", "Código da solicitação do TC")}
-              {campo("nome_tc", "Nome da solicitação do TC")}
-              {campo("data_entrega", "Data de entrega", { type: "date" })}
+            <div className="space-y-2">
+              <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_2.25rem] gap-2 text-sm font-medium" aria-hidden>
+                <span>Código da solicitação do TC</span><span>Nome da solicitação do TC</span>
+              </div>
+              {form.casos_tc.map((c, i) => (
+                <div key={i} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_2.25rem] gap-2">
+                  <Input aria-label={`Código da solicitação do TC ${i + 1}`} value={c.codigo} disabled={!editavel || salvando}
+                    onChange={(e) => setCaso(i, "codigo", e.target.value)} />
+                  <Input aria-label={`Nome da solicitação do TC ${i + 1}`} value={c.nome} disabled={!editavel || salvando}
+                    onChange={(e) => setCaso(i, "nome", e.target.value)} />
+                  {editavel && (form.casos_tc.length > 1 || c.codigo || c.nome) ? (
+                    <Button type="button" variant="ghost" size="icon" disabled={salvando} onClick={() => tirarCaso(i)}
+                      aria-label={`Tirar o caso do TC ${i + 1}`} title="Tirar este caso"><X className="h-4 w-4" aria-hidden /></Button>
+                  ) : <span />}
+                </div>
+              ))}
+              {editavel && (
+                <Button type="button" variant="ghost" size="sm" disabled={salvando}
+                  onClick={() => setForm((f) => ({ ...f, casos_tc: [...f.casos_tc, CASO_VAZIO] }))}>
+                  <Plus className="h-4 w-4" aria-hidden /> Adicionar caso do TC
+                </Button>
+              )}
+            </div>
+            <div className="space-y-1.5 sm:w-1/2">
+              <Label htmlFor="sol-data_entrega">Data de entrega</Label>
+              <SeletorDataHora id="sol-data_entrega" soData rotulo="Data de entrega" value={form.data_entrega}
+                onChange={set("data_entrega")} disabled={!editavel || salvando} />
             </div>
           </section>
 
-          {atual && <CasosLigados modulo={atual.modulo} codigos={[atual.codigo_fabrica, atual.codigo_tc]} />}
+          {atual && <CasosLigados modulo={atual.modulo} codigos={[atual.codigo_fabrica, ...atual.casos_tc.map((c) => c.codigo)]} />}
 
           <DialogFooter className="gap-2 sm:gap-0">
             {podeExcluir && (

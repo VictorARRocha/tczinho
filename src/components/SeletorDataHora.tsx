@@ -17,21 +17,24 @@ const DIAS_SEMANA = ["D", "S", "T", "Q", "Q", "S", "S"];
 /** Valor no formato "yyyy-MM-ddTHH:mm" (horario local), o mesmo do antigo campo datetime-local. */
 function lerValor(valor: string): Date | null {
   if (!valor) return null;
-  const d = new Date(valor);
+  const d = new Date(valor.length === 10 ? `${valor}T00:00` : valor); // "yyyy-MM-dd" sozinho seria lido como UTC
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function paraValor(d: Date): string {
-  return format(d, "yyyy-MM-dd'T'HH:mm");
+function paraValor(d: Date, soData?: boolean): string {
+  return format(d, soData ? "yyyy-MM-dd" : "yyyy-MM-dd'T'HH:mm");
 }
 
 /**
  * Data e hora do agendamento: calendario do mes (dias passados bloqueados) e hora/minuto em listas.
  * Sem valor, o primeiro dia escolhido vem com a proxima hora cheia.
+ * soData: valor "yyyy-MM-dd", sem horario, aceita dias passados e pode ser limpo.
  */
 export function SeletorDataHora({
-  id, value, onChange, invalido, descricaoId, rotulo = "Data e hora do agendamento",
+  id, value, onChange, invalido, descricaoId, rotulo = "Data e hora do agendamento", soData, disabled,
 }: {
+  soData?: boolean;
+  disabled?: boolean;
   id?: string;
   value: string;
   onChange: (valor: string) => void;
@@ -52,6 +55,11 @@ export function SeletorDataHora({
     return d;
   };
   const escolherDia = (dia: Date) => {
+    if (soData) {
+      onChange(paraValor(dia, true));
+      setAberto(false);
+      return;
+    }
     const b = base();
     const d = new Date(dia);
     d.setHours(b.getHours(), b.getMinutes(), 0, 0);
@@ -79,26 +87,30 @@ export function SeletorDataHora({
         <Button
           id={id}
           type="button"
+          disabled={disabled}
           variant="outline"
           aria-label={rotulo}
           aria-invalid={invalido}
           aria-describedby={descricaoId}
           className={cn(
-            "mt-2 h-10 w-full justify-start gap-2 px-3 font-normal",
+            !soData && "mt-2",
+            "h-10 w-full justify-start gap-2 px-3 font-normal",
             !escolhida && "text-muted-foreground",
             invalido && "border-destructive",
           )}
         >
           <CalendarDays className="h-4 w-4 shrink-0 opacity-70" aria-hidden />
           <span className="block truncate first-letter:uppercase">
-            {escolhida ? format(escolhida, "EEE, dd/MM/yyyy 'às' HH:mm", { locale: ptBR }) : "Escolha a data e a hora"}
+            {escolhida
+              ? format(escolhida, soData ? "EEE, dd/MM/yyyy" : "EEE, dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
+              : soData ? "Escolha a data" : "Escolha a data e a hora"}
           </span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[296px] p-3">
         <div className="mb-2 flex items-center justify-between">
           <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Mês anterior"
-            disabled={!isBefore(startOfMonth(hoje), mes)} onClick={() => setMes((m) => subMonths(m, 1))}>
+            disabled={!soData && !isBefore(startOfMonth(hoje), mes)} onClick={() => setMes((m) => subMonths(m, 1))}>
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="inline-block text-sm font-medium first-letter:uppercase" aria-live="polite">{format(mes, "MMMM 'de' yyyy", { locale: ptBR })}</span>
@@ -112,7 +124,7 @@ export function SeletorDataHora({
             <span key={i} className="py-1 text-[11px] font-medium text-muted-foreground" aria-hidden>{d}</span>
           ))}
           {dias.map((dia) => {
-            const passado = isBefore(dia, hoje);
+            const passado = !soData && isBefore(dia, hoje);
             const selecionado = !!escolhida && isSameDay(dia, escolhida);
             return (
               <button
@@ -135,6 +147,13 @@ export function SeletorDataHora({
             );
           })}
         </div>
+        {soData ? (
+          <div className="mt-3 flex justify-end gap-2 border-t border-border pt-3">
+            <Button type="button" variant="ghost" size="sm" className="h-9" disabled={!escolhida}
+              onClick={() => { onChange(""); setAberto(false); }}>Limpar</Button>
+            <Button type="button" variant="ghost" size="sm" className="h-9" onClick={() => escolherDia(hoje)}>Hoje</Button>
+          </div>
+        ) : (
         <div className="mt-3 flex items-center gap-2 border-t border-border pt-3">
           <span className="text-xs text-muted-foreground">Horário</span>
           <Select value={escolhida ? format(escolhida, "HH") : ""} onValueChange={(v) => escolherHora("h", v)}>
@@ -154,6 +173,7 @@ export function SeletorDataHora({
             OK
           </Button>
         </div>
+        )}
       </PopoverContent>
     </Popover>
   );

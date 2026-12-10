@@ -57,6 +57,11 @@ export type TipoSolicitacao = "inovacao" | "adaptativa" | "ajuste" | "incrementa
 export type PrioridadeSolicitacao = "alta" | "media" | "baixa";
 
 /** Solicitacao de teste (aba de Casos de teste): pedida por um analista ou trazida do Kanboard. */
+export interface CasoTc {
+  codigo: string | null;
+  nome: string | null;
+}
+
 export interface SolicitacaoTeste {
   id: string;
   modulo: string;
@@ -65,8 +70,8 @@ export interface SolicitacaoTeste {
   tipo: TipoSolicitacao | null;
   prioridade: PrioridadeSolicitacao;
   observacoes: string | null;
-  codigo_tc: string | null;
-  nome_tc: string | null;
+  /** Casos do TC feitos a partir do cartao (um cartao pode ser base de varios). */
+  casos_tc: CasoTc[];
   /** AAAA-MM-DD; preenchida = entregue (sai da lista). */
   data_entrega: string | null;
   versao: string | null;
@@ -80,7 +85,7 @@ export interface SolicitacaoTeste {
 
 /** Campos editaveis; "" ou null limpa o campo. */
 export type SalvarSolicitacaoPayload = Partial<
-  Pick<SolicitacaoTeste, "modulo" | "nome" | "codigo_fabrica" | "tipo" | "prioridade" | "observacoes" | "codigo_tc" | "nome_tc" | "data_entrega" | "versao" | "responsavel">
+  Pick<SolicitacaoTeste, "modulo" | "nome" | "codigo_fabrica" | "tipo" | "prioridade" | "observacoes" | "casos_tc" | "data_entrega" | "versao" | "responsavel">
 >;
 
 /** Busca "Pronto para TC" no Kanboard (uma por vez para todos). */
