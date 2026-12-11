@@ -143,7 +143,7 @@ export function ChatLateral() {
             <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
               <h2 className="text-sm font-semibold">Assistente</h2>
-              <p className="text-xs text-muted-foreground">Consulta rodagens e falhas. Pedidos só são enviados quando você confirma.</p>
+              <p className="text-xs text-muted-foreground">Consulta rodagens, falhas e casos de teste. Pedidos só são enviados quando você confirma.</p>
             </div>
             <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => setAberto(false)} aria-label="Fechar assistente">
               <X className="h-4 w-4" />

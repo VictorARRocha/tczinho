@@ -474,19 +474,22 @@ export default function RegravarBases() {
               </div>
               <Button size="sm" variant="outline" className="max-md:h-11" disabled={!visiveis.some((i) => i.regravavel)}
                 onClick={() => setMarcados((prev) => new Set([...prev, ...visiveis.filter((i) => i.regravavel).map((i) => i.difference_id)]))}>
-                Marcar regraváveis
+                Marcar todos
               </Button>
               <Button size="sm" variant="outline" className="max-md:h-11" disabled={!marcados.size} onClick={() => setMarcados(new Set())}>
                 Desmarcar
               </Button>
-              <label className="inline-flex h-11 items-center gap-2 px-1 text-sm text-muted-foreground cursor-pointer md:h-9">
-                <Checkbox checked={soRegravaveis} onCheckedChange={(v) => setSoRegravaveis(v === true)} />
-                Mostrar só os regraváveis
-              </label>
+              {regravaveis.length < itens.length && (
+                <label className="inline-flex h-11 items-center gap-2 px-1 text-sm text-muted-foreground cursor-pointer md:h-9">
+                  <Checkbox checked={soRegravaveis} onCheckedChange={(v) => setSoRegravaveis(v === true)} />
+                  Esconder os não regraváveis
+                </label>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground" role="status">
-                <span className="font-mono text-foreground">{marcados.size}</span> {marcados.size === 1 ? "marcado" : "marcados"} · <span>{`${regravaveis.length} de ${itens.length} ${regravaveis.length === 1 ? "regravável" : "regraváveis"}`}</span>
+                <span className="font-mono text-foreground">{marcados.size}</span> {marcados.size === 1 ? "marcado" : "marcados"}
+                {regravaveis.length < itens.length && ` · ${itens.length - regravaveis.length} não ${itens.length - regravaveis.length === 1 ? "regravável" : "regraváveis"}`}
               </span>
               <Button
                 size="sm" variant="ghost" className="max-md:h-11" aria-expanded={listaAberta} aria-controls="lista-arquivos"
@@ -586,17 +589,16 @@ export default function RegravarBases() {
                     <SortableHead label="Arquivo atual" sortKey="atual" active={sortKey} dir={sortDir} onSort={toggleSort} />
                     <SortableHead label="Base no repositório" sortKey="base" active={sortKey} dir={sortDir} onSort={toggleSort} />
                     <TableHead className="text-right">Linhas</TableHead>
-                    <TableHead>Situação</TableHead>
                     <TableHead className="w-24 text-right" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {loadingItens ? (
-                    <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground"><span role="status">Carregando…</span></TableCell></TableRow>
+                    <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground"><span role="status">Carregando…</span></TableCell></TableRow>
                   ) : itensError ? (
-                    <TableRow><TableCell colSpan={7} className="py-8 text-center text-destructive">{erroItensTexto}</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={6} className="py-8 text-center text-destructive">{erroItensTexto}</TableCell></TableRow>
                   ) : visiveis.length === 0 ? (
-                    <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                    <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                       {buscaCaso.trim() ? `Nenhum arquivo do caso “${buscaCaso.trim()}”.` : itens.length ? "Nenhum arquivo regravável nesta rodagem." : "Esta rodagem não tem diferenças de arquivo."}
                     </TableCell></TableRow>
                   ) : visiveis.map((item) => (
@@ -624,12 +626,14 @@ export default function RegravarBases() {
                           {item.id_caso_teste}
                         </button>
                       </TableCell>
-                      <TableCell className="text-xs max-w-[260px] break-all" title={item.arquivo_atual || ""}>{item.arquivo_atual}</TableCell>
+                      <TableCell className="text-xs max-w-[260px] break-all" title={item.arquivo_atual || ""}>
+                        {item.arquivo_atual}
+                        {!item.regravavel && <div className="mt-1"><SituacaoBadge item={item} /></div>}
+                      </TableCell>
                       <TableCell className="text-xs font-mono max-w-[340px] break-all" title={item.caminho_base || ""}>
                         {item.caminho_base ? caminhoBridge(item.caminho_base) : "—"}
                       </TableCell>
                       <TableCell className="text-xs text-right">{item.linhas_alteradas ?? "—"}</TableCell>
-                      <TableCell><SituacaoBadge item={item} /></TableCell>
                       <TableCell className="text-right">
                         <Button size="sm" variant="ghost" onClick={() => abrirComparacao(item)}>
                           <FileDiff className="h-3.5 w-3.5 mr-1" /> Comparar
@@ -1041,7 +1045,7 @@ function ConflitoAviso({ pedido, destino, onOcultar }: { pedido: RegravacaoPedid
   );
 }
 
-// Regravavel = azul, regravando = amarelo, conflito = vermelho, regravado = verde; os demais motivos seguem em amarelo.
+// So aparece quando o arquivo NAO e regravavel: regravando = amarelo, conflito = vermelho, regravado = verde; os demais em amarelo.
 const TOM_MOTIVO: Record<string, string> = {
   em_andamento: TOM_STATUS.aviso,
   conflito_svn: TOM_STATUS.erro,
@@ -1049,9 +1053,7 @@ const TOM_MOTIVO: Record<string, string> = {
 };
 
 function SituacaoBadge({ item }: { item: RegravacaoItem }) {
-  return item.regravavel ? (
-    <Badge variant="outline" className={`whitespace-nowrap ${TOM_STATUS.andamento}`}>Regravável</Badge>
-  ) : (
+  return (
     <Badge variant="outline" className={`whitespace-nowrap ${TOM_MOTIVO[item.motivo || ""] || TOM_STATUS.aviso}`} title={item.motivo_texto || ""}>
       {MOTIVO_CURTO[item.motivo || ""] || item.motivo}
     </Badge>

@@ -141,7 +141,9 @@ describe("tela de regravacao", () => {
     expect(screen.getByText("Versão testada:")).toBeInTheDocument();
     expect(screen.getByText("PROXIMA")).toBeInTheDocument();
     expect(screen.getByText("Branch do TC (destino):")).toBeInTheDocument();
-    expect(screen.getByText(/2 de 3 regraváveis/)).toBeInTheDocument();
+    expect(screen.getByText(/1 não regravável/)).toBeInTheDocument();
+    expect(screen.queryByText("Regravável")).toBeNull(); // so o que nao e regravavel ganha indicador
+    expect(screen.queryByRole("columnheader", { name: "Situação" })).toBeNull();
     etapa("Rodagem");
     expect(screen.getByRole("combobox", { name: "Rodagem" })).toHaveTextContent("TC: minha-branch");
   });
@@ -421,7 +423,7 @@ describe("limites do pedido (a API recusa com 400)", () => {
     api.createRegravacao.mockResolvedValue({});
     renderPage();
     await screen.findByLabelText("Selecionar d1_Atual.txt");
-    fireEvent.click(screen.getByRole("button", { name: "Marcar regraváveis" }));
+    fireEvent.click(screen.getByRole("button", { name: "Marcar todos" }));
     revisar();
     expect(textarea().value).toContain("Pedido: {pedido}"); // a padrao aparece na tela
     fireEvent.click(screen.getByRole("button", { name: /Regravar 2 arquivos/ }));
@@ -500,7 +502,7 @@ describe("regravacao em etapas", () => {
     fireEvent.change(screen.getByLabelText("Buscar pelo id do caso de teste"), { target: { value: "2.5.1.1" } });
     expect(screen.queryByLabelText("Selecionar c_outro_Atual.txt")).toBeNull();
     expect(screen.getByLabelText("Selecionar a_serv_Atual.txt")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Marcar regraváveis" }));
+    fireEvent.click(screen.getByRole("button", { name: "Marcar todos" }));
     fireEvent.change(screen.getByLabelText("Buscar pelo id do caso de teste"), { target: { value: "" } });
     expect(screen.getByLabelText("Selecionar a_serv_Atual.txt")).toBeChecked();
     expect(screen.getByLabelText("Selecionar b_lanc_Atual.txt")).toBeChecked();
@@ -514,7 +516,7 @@ describe("regravacao em etapas", () => {
     expect(botao).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(botao);
     expect(screen.queryByLabelText("Selecionar d1_Atual.txt")).toBeNull();
-    expect(screen.getByText(/2 de 3 regraváveis/)).toBeInTheDocument(); // o resumo continua
+    expect(screen.getByText(/1 não regravável/)).toBeInTheDocument(); // o resumo continua
     fireEvent.click(screen.getByRole("button", { name: /Mostrar lista/ }));
     expect(screen.getByLabelText("Selecionar d1_Atual.txt")).toBeInTheDocument();
   });
